@@ -11,6 +11,20 @@ import { DayButton, DayPicker, getDefaultClassNames } from 'react-day-picker'
 import { cn } from '@/lib/utils'
 import { Button, buttonVariants } from '@/components/ui/button'
 
+// Merge caller classNames into the defaults instead of replacing them, so a caller that
+// only adds a text size to `weekday` keeps the layout classes (flex-1, aspect-square, ...).
+function mergeClassNames<T extends Record<string, string | undefined>>(
+  defaults: T,
+  overrides?: Partial<Record<string, string>>,
+): T {
+  if (!overrides) return defaults
+  const merged: Record<string, string | undefined> = { ...defaults }
+  for (const [key, value] of Object.entries(overrides)) {
+    merged[key] = cn(defaults[key], value)
+  }
+  return merged as T
+}
+
 function Calendar({
   className,
   classNames,
@@ -40,7 +54,7 @@ function Calendar({
           date.toLocaleString('default', { month: 'short' }),
         ...formatters,
       }}
-      classNames={{
+      classNames={mergeClassNames({
         root: cn('w-fit', defaultClassNames.root),
         months: cn(
           'flex gap-4 flex-col md:flex-row relative',
@@ -122,8 +136,7 @@ function Calendar({
           defaultClassNames.disabled,
         ),
         hidden: cn('invisible', defaultClassNames.hidden),
-        ...classNames,
-      }}
+      }, classNames)}
       components={{
         Root: ({ className, rootRef, ...props }) => {
           return (
