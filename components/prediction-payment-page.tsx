@@ -432,17 +432,24 @@ export function PredictionPaymentPage({
               <div className="mt-6 grid gap-3 md:grid-cols-3">
                 <div className="rounded-[24px] border border-white/10 bg-white/[0.04] p-5">
                   <p className="text-xs uppercase tracking-[0.22em] text-white/45">เหรียญคงเหลือ</p>
-                  <p className="mt-2 text-3xl font-semibold text-primary">{remainingCredits}</p>
-                  <p className="mt-2 text-sm text-white/65">จากเหรียญทั้งหมด {totalCredits} เหรียญ</p>
+                  <p className="mt-2 text-3xl font-semibold text-primary">{authToken ? remainingCredits : "-"}</p>
+                  <p className="mt-2 text-sm text-white/65">
+                    {authToken ? `จากเหรียญทั้งหมด ${totalCredits} เหรียญ` : (
+                      <>
+                        <Link href="/login" className="font-semibold text-primary underline-offset-4 hover:underline">เข้าสู่ระบบ</Link>
+                        {" "}เพื่อดูเหรียญของคุณ
+                      </>
+                    )}
+                  </p>
                 </div>
                 <div className="rounded-[24px] border border-white/10 bg-white/[0.04] p-5">
                   <p className="text-xs uppercase tracking-[0.22em] text-white/45">แพ็กปลดล็อกทั้งรายการ</p>
-                  <p className="mt-2 text-3xl font-semibold">{hasTournamentPass ? "พร้อม" : "ยังไม่มี"}</p>
+                  <p className="mt-2 text-3xl font-semibold">{!authToken ? "-" : hasTournamentPass ? "พร้อม" : "ยังไม่มี"}</p>
                   <p className="mt-2 text-sm text-white/65">ใช้ดูผลทำนายครบทุกคู่แบบไม่ต้องใช้เหรียญ</p>
                 </div>
                 <div className="rounded-[24px] border border-white/10 bg-white/[0.04] p-5">
                   <p className="text-xs uppercase tracking-[0.22em] text-white/45">ออเดอร์ล่าสุด</p>
-                  <p className="mt-2 text-3xl font-semibold">{activeOrders.length}</p>
+                  <p className="mt-2 text-3xl font-semibold">{authToken ? activeOrders.length : "-"}</p>
                   <p className="mt-2 text-sm text-white/65">ระบบเก็บประวัติคำสั่งซื้อย้อนหลัง 10 รายการ</p>
                 </div>
               </div>
