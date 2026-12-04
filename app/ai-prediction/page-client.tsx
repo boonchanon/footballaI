@@ -601,6 +601,11 @@ export default function AIPredictionPageClient() {
                   <div className="rounded-2xl border border-border dark:border-white/10 bg-surface-2 dark:bg-white/[0.03] p-4">
                     <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground dark:text-slate-400">ทั้งฤดูกาล</p>
                     <p className="mt-2 font-ai-data text-2xl font-black">{fixturesData?.totalMatches || fixtures.length}/380</p>
+                    {(fixturesData?.totalMatches || fixtures.length) > 0 && (fixturesData?.totalMatches || fixtures.length) < 380 ? (
+                      <p className="mt-1 text-xs leading-5 text-muted-foreground dark:text-slate-400">
+                        อีก {380 - (fixturesData?.totalMatches || fixtures.length)} นัดยังไม่มีวันแข่งในตาราง (เช่น นัดที่ถูกเลื่อน)
+                      </p>
+                    ) : null}
                   </div>
                 </div>
 
