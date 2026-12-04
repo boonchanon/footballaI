@@ -78,7 +78,7 @@ function PanelNavLink({
           ? cn(
               "h-12 items-center overflow-hidden rounded-[16px]",
               expandable
-                ? "mx-auto w-12 justify-center px-0 group-hover/sidebar:mx-0 group-hover/sidebar:w-full group-hover/sidebar:justify-start group-hover/sidebar:gap-3 group-hover/sidebar:px-4 group-focus-within/sidebar:mx-0 group-focus-within/sidebar:w-full group-focus-within/sidebar:justify-start group-focus-within/sidebar:gap-3 group-focus-within/sidebar:px-4"
+                ? "mx-auto w-12 justify-center px-0 group-hover/sidebar:mx-0 group-hover/sidebar:w-full group-hover/sidebar:justify-start group-hover/sidebar:gap-3 group-hover/sidebar:px-1 group-focus-within/sidebar:mx-0 group-focus-within/sidebar:w-full group-focus-within/sidebar:justify-start group-focus-within/sidebar:gap-3 group-focus-within/sidebar:px-1"
                 : "w-12 justify-center",
             )
           : "items-center gap-2 rounded-[14px] px-2.5 py-2.5 text-[12px]",
@@ -127,7 +127,7 @@ function PanelSection({
 }) {
   return (
     <section className="space-y-2">
-      <p className={cn("font-semibold uppercase text-muted-foreground/65", compact ? "text-center text-[9px] tracking-[0.18em]" : "px-1 text-[10px] tracking-[0.22em]")}>
+      <p className={cn("font-semibold uppercase text-muted-foreground/65", compact ? "whitespace-nowrap text-center text-[10px] tracking-normal" : "px-1 text-xs tracking-normal")}>
         {title}
       </p>
       <div className={cn(compact ? "flex flex-col items-center gap-2" : "space-y-2")}>{children}</div>
@@ -165,19 +165,19 @@ export function Navigation({ isLoggedIn = false, userName, variant = "page" }: N
 
   const navItems = useMemo<NavItem[]>(
     () => [
-      { href: "/", label: "Home", icon: Home, isActive: (path) => path === "/" },
-      { href: "/community/matches", label: "Match Hub", icon: Trophy, isActive: (path) => path.startsWith("/community/matches") },
-      { href: "/community", label: "Community Feed", icon: Users, isActive: (path) => path === "/community" || path === "/community/my-posts" },
-      { href: "/games", label: "Polls", icon: Gamepad2, isActive: (path) => path.startsWith("/games") },
-      { href: "/community", label: "Stories", icon: ImageIcon, isActive: () => false },
-      { href: "/news", label: "News", icon: Newspaper, isActive: (path) => path.startsWith("/news") },
-      { href: "/matches", label: "Fixtures", icon: Calendar, isActive: (_path, current) => current === "/matches" || current.startsWith("/matches?filter=") },
-      { href: "/standings", label: "Standings", icon: BarChart3, isActive: (path) => path === "/standings" },
-      { href: "/players", label: "Players & Teams", icon: BrainCircuit, isActive: (path) => path.startsWith("/players") || path.startsWith("/teams") || path === "/clubs" },
-      { href: "/heatmap", label: "Heat Map", icon: Flame, isActive: (path) => path === "/heatmap" },
-      { href: "/worldcup-2026", label: "World Cup 2026", icon: Globe, isActive: (path) => path.startsWith("/worldcup-2026") },
-      { href: "/ai-prediction", label: "AI Prediction", icon: Brain, isActive: (path) => path === "/ai-prediction" },
-      { href: "/profile", label: "Profile", icon: User, isActive: (path) => path === "/profile" },
+      { href: "/", label: "หน้าแรก", icon: Home, isActive: (path) => path === "/" },
+      { href: "/community/matches", label: "ห้องแมตช์", icon: Trophy, isActive: (path) => path.startsWith("/community/matches") },
+      { href: "/community", label: "คอมมูนิตี้", icon: Users, isActive: (path) => path === "/community" || path === "/community/my-posts" },
+      { href: "/games", label: "เกมและโพล", icon: Gamepad2, isActive: (path) => path.startsWith("/games") },
+      { href: "/community", label: "สตอรี่", icon: ImageIcon, isActive: () => false },
+      { href: "/news", label: "ข่าว", icon: Newspaper, isActive: (path) => path.startsWith("/news") },
+      { href: "/matches", label: "โปรแกรมแข่ง", icon: Calendar, isActive: (_path, current) => current === "/matches" || current.startsWith("/matches?filter=") },
+      { href: "/standings", label: "ตารางคะแนน", icon: BarChart3, isActive: (path) => path === "/standings" },
+      { href: "/players", label: "นักเตะและทีม", icon: BrainCircuit, isActive: (path) => path.startsWith("/players") || path.startsWith("/teams") || path === "/clubs" },
+      { href: "/heatmap", label: "ฮีตแมป", icon: Flame, isActive: (path) => path === "/heatmap" },
+      { href: "/worldcup-2026", label: "ฟุตบอลโลก 2026", icon: Globe, isActive: (path) => path.startsWith("/worldcup-2026") },
+      { href: "/ai-prediction", label: "ทายผลด้วย AI", icon: Brain, isActive: (path) => path === "/ai-prediction" },
+      { href: "/profile", label: "โปรไฟล์", icon: User, isActive: (path) => path === "/profile" },
     ],
     [],
   )
@@ -189,21 +189,21 @@ export function Navigation({ isLoggedIn = false, userName, variant = "page" }: N
 
   return (
     <>
-      <aside className="theme-sidebar group/sidebar fixed bottom-0 left-0 top-0 z-50 hidden w-[88px] overflow-hidden border-r transition-[width,box-shadow] duration-200 hover:w-[220px] hover:shadow-[0_20px_50px_rgba(0,0,0,0.18)] focus-within:w-[220px] xl:flex xl:flex-col">
+      <aside className="theme-sidebar group/sidebar fixed bottom-0 left-0 top-0 z-50 hidden w-[88px] overflow-hidden border-r transition-[width,box-shadow] duration-200 hover:w-[236px] hover:shadow-[0_20px_50px_rgba(0,0,0,0.18)] focus-within:w-[236px] xl:flex xl:flex-col">
         <div className="border-b border-sidebar-border px-3 py-4">
-          <Link href="/" aria-label="FootballAI Home" title="FootballAI Home" className="flex min-w-0 items-center gap-3 overflow-hidden rounded-[16px]">
+          <Link href="/" aria-label="FootballAI หน้าแรก" title="FootballAI หน้าแรก" className="flex min-w-0 items-center gap-3 overflow-hidden rounded-[16px]">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[16px] border border-primary/20 bg-primary/10 text-primary shadow-[0_10px_24px_rgba(184,255,0,0.08)]">
               <span className="font-display text-[1.35rem] leading-none">FA</span>
             </div>
             <div className="min-w-0 opacity-0 transition-opacity duration-150 group-hover/sidebar:opacity-100 group-focus-within/sidebar:opacity-100">
               <div className="truncate font-display text-[0.95rem] leading-none text-foreground">FootballAI</div>
-              <p className="truncate text-[8px] tracking-[0.1em] text-muted-foreground">MATCH INSIGHT PLATFORM</p>
+              <p className="truncate text-[11px] text-muted-foreground">วิเคราะห์ฟุตบอลด้วย AI</p>
             </div>
           </Link>
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto px-4 py-3">
-          <PanelSection title="Main" compact>
+          <PanelSection title="เมนูหลัก" compact>
             {primaryItems.map((item) => (
               <PanelNavLink
                 key={item.label}
@@ -218,7 +218,7 @@ export function Navigation({ isLoggedIn = false, userName, variant = "page" }: N
             ))}
           </PanelSection>
 
-          <PanelSection title="Explore" compact>
+          <PanelSection title="ข้อมูลและสถิติ" compact>
             {secondaryItems.map((item) => (
               <PanelNavLink
                 key={item.label}
@@ -233,7 +233,7 @@ export function Navigation({ isLoggedIn = false, userName, variant = "page" }: N
             ))}
           </PanelSection>
 
-          <PanelSection title="You" compact>
+          <PanelSection title="ของฉัน" compact>
             <PanelNavLink
               href={profileItem.href}
               icon={profileItem.icon}
@@ -248,17 +248,17 @@ export function Navigation({ isLoggedIn = false, userName, variant = "page" }: N
 
         <div className="border-t border-sidebar-border p-2.5">
           <div className="rounded-[18px] border border-sidebar-border bg-sidebar-accent/70 px-2 py-2.5 shadow-[0_10px_24px_rgba(0,0,0,0.12)]">
-            <div className="flex items-center justify-center gap-3 overflow-hidden group-hover/sidebar:justify-between group-focus-within/sidebar:justify-between">
-              <div className="opacity-0 transition-opacity duration-150 group-hover/sidebar:opacity-100 group-focus-within/sidebar:opacity-100">
-                <p className="text-[9px] font-semibold uppercase tracking-[0.16em] text-muted-foreground">Theme</p>
+            <div className="flex items-center justify-center gap-3 group-hover/sidebar:justify-between group-focus-within/sidebar:justify-between">
+              <div className="hidden group-hover/sidebar:block group-focus-within/sidebar:block">
+                <p className="whitespace-nowrap text-xs font-semibold text-muted-foreground">โหมดสี</p>
               </div>
               <ThemeToggle compact />
             </div>
 
-            <div className="mt-3 flex items-center justify-center gap-3 overflow-hidden group-hover/sidebar:justify-start group-focus-within/sidebar:justify-start">
+            <div className="mt-3 flex items-center justify-center gap-3 group-hover/sidebar:justify-start group-focus-within/sidebar:justify-start">
               {stableIsLoggedIn ? (
-                <Link href="/profile" aria-label="Open profile" title={stableUserName || "Profile"} className="block shrink-0">
-                  <Avatar className="h-12 w-12 border-2 border-primary/25 shadow-[0_8px_20px_rgba(0,0,0,0.24)]">
+                <Link href="/profile" aria-label="ดูโปรไฟล์" title={stableUserName || "โปรไฟล์"} className="block shrink-0">
+                  <Avatar className="h-10 w-10 border-2 border-primary/25 shadow-[0_6px_14px_rgba(0,0,0,0.18)]">
                     <AvatarImage src={stableAvatar || "/placeholder-user.jpg"} />
                     <AvatarFallback>{userInitial}</AvatarFallback>
                   </Avatar>
@@ -266,24 +266,24 @@ export function Navigation({ isLoggedIn = false, userName, variant = "page" }: N
               ) : (
                 <Link
                   href="/login"
-                  aria-label="Login"
-                  title="Login"
-                  className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[16px] border border-sidebar-border bg-sidebar-accent/70 text-sidebar-foreground transition hover:bg-sidebar-hover"
+                  aria-label="เข้าสู่ระบบ"
+                  title="เข้าสู่ระบบ"
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-sidebar-border bg-card text-sidebar-foreground transition hover:bg-sidebar-hover"
                 >
                   <User className="h-5 w-5" />
                 </Link>
               )}
 
-              <div className="min-w-0 flex-1 opacity-0 transition-opacity duration-150 group-hover/sidebar:opacity-100 group-focus-within/sidebar:opacity-100">
+              <div className="hidden min-w-0 flex-1 group-hover/sidebar:block group-focus-within/sidebar:block">
                 {stableIsLoggedIn ? (
                   <>
-                    <p className="truncate text-[13px] font-semibold text-foreground">{stableUserName || "Football Fan"}</p>
+                    <p className="truncate text-[13px] font-semibold text-foreground">{stableUserName || "แฟนบอล"}</p>
                     <p className="truncate text-[11px] text-muted-foreground">@{(stableUserName || "footballfan").replace(/\s+/g, "").toLowerCase()}</p>
                   </>
                 ) : (
                   <>
-                    <p className="text-[13px] font-semibold text-foreground">Guest</p>
-                    <p className="text-[11px] text-muted-foreground">Sign in to use your profile</p>
+                    <p className="text-[13px] font-semibold text-foreground">ผู้เยี่ยมชม</p>
+                    <p className="text-[11px] text-muted-foreground">เข้าสู่ระบบเพื่อใช้งานเต็มรูปแบบ</p>
                   </>
                 )}
               </div>
@@ -296,7 +296,7 @@ export function Navigation({ isLoggedIn = false, userName, variant = "page" }: N
                     href="/profile"
                     className="inline-flex items-center justify-center rounded-[10px] bg-primary px-2 py-2 text-[11px] font-semibold text-primary-foreground shadow-[0_8px_22px_rgba(184,255,0,0.18)] transition hover:bg-primary-hover"
                   >
-                    Open Profile
+                    ดูโปรไฟล์
                   </Link>
                   <Button
                     type="button"
@@ -307,7 +307,7 @@ export function Navigation({ isLoggedIn = false, userName, variant = "page" }: N
                       if (typeof window !== "undefined") window.location.href = "/"
                     }}
                   >
-                    Logout
+                    ออกจากระบบ
                   </Button>
                 </>
               ) : (
@@ -316,13 +316,13 @@ export function Navigation({ isLoggedIn = false, userName, variant = "page" }: N
                     href="/login"
                     className="inline-flex items-center justify-center rounded-[10px] border border-border bg-card/70 px-2 py-2 text-[11px] font-medium text-foreground transition hover:bg-accent hover:text-accent-foreground"
                   >
-                    Login
+                    เข้าสู่ระบบ
                   </Link>
                   <Link
                     href="/register"
                     className="inline-flex items-center justify-center rounded-[10px] bg-primary px-2 py-2 text-[11px] font-semibold text-primary-foreground shadow-[0_8px_22px_rgba(184,255,0,0.18)] transition hover:bg-primary-hover"
                   >
-                    Register
+                    สมัครสมาชิก
                   </Link>
                 </>
               )}
@@ -340,7 +340,7 @@ export function Navigation({ isLoggedIn = false, userName, variant = "page" }: N
               </div>
               <div className="min-w-0">
                 <div className="truncate font-display text-xl text-foreground">FootballAI</div>
-                <p className="hidden text-[11px] tracking-[0.14em] text-muted-foreground sm:block">MATCH INSIGHT PLATFORM</p>
+                <p className="hidden text-xs text-muted-foreground sm:block">วิเคราะห์ฟุตบอลด้วย AI</p>
               </div>
             </Link>
 
@@ -349,30 +349,30 @@ export function Navigation({ isLoggedIn = false, userName, variant = "page" }: N
                 <SheetTrigger asChild>
                   <Button variant="ghost" size="sm" className="h-11 rounded-[12px] border border-border bg-card/70 px-4 text-foreground hover:bg-accent hover:text-accent-foreground">
                     <Menu className="mr-2 h-4 w-4 text-primary" />
-                    Menu
+                    เมนู
                   </Button>
                 </SheetTrigger>
                 <SheetContent side="left" className="w-[min(92vw,420px)] border-border bg-sidebar p-0 text-sidebar-foreground">
                   <SheetHeader className="border-b border-sidebar-border px-5 pb-4 pt-6 text-left">
                     <SheetTitle className="font-display text-2xl text-foreground">FootballAI</SheetTitle>
-                    <SheetDescription className="text-sm text-muted-foreground">Main navigation and profile in one panel.</SheetDescription>
+                    <SheetDescription className="text-sm text-muted-foreground">เมนูทั้งหมดและโปรไฟล์ของคุณ</SheetDescription>
                   </SheetHeader>
 
                   <div className="flex h-full flex-col overflow-hidden">
                     <div className="flex-1 space-y-6 overflow-y-auto px-5 py-5">
-                      <PanelSection title="Main Menu">
+                      <PanelSection title="เมนูหลัก">
                         {primaryItems.map((item) => (
                           <PanelNavLink key={item.label} href={item.href} icon={item.icon} label={item.label} active={item.isActive(pathname, currentPathWithQuery)} />
                         ))}
                       </PanelSection>
 
-                      <PanelSection title="Explore">
+                      <PanelSection title="ข้อมูลและสถิติ">
                         {secondaryItems.map((item) => (
                           <PanelNavLink key={item.label} href={item.href} icon={item.icon} label={item.label} active={item.isActive(pathname, currentPathWithQuery)} />
                         ))}
                       </PanelSection>
 
-                      <PanelSection title="Your Space">
+                      <PanelSection title="ของฉัน">
                         <PanelNavLink href={profileItem.href} icon={profileItem.icon} label={profileItem.label} active={profileItem.isActive(pathname, currentPathWithQuery)} />
                       </PanelSection>
                     </div>
@@ -387,13 +387,13 @@ export function Navigation({ isLoggedIn = false, userName, variant = "page" }: N
                                 <AvatarFallback>{userInitial}</AvatarFallback>
                               </Avatar>
                               <div className="min-w-0">
-                                <p className="truncate text-base font-semibold text-foreground">{stableUserName || "Football Fan"}</p>
+                                <p className="truncate text-base font-semibold text-foreground">{stableUserName || "แฟนบอล"}</p>
                                 <p className="truncate text-sm text-muted-foreground">@{(stableUserName || "footballfan").replace(/\s+/g, "").toLowerCase()}</p>
                               </div>
                             </div>
                             <div className="mt-4 grid grid-cols-2 gap-3">
                               <SheetClose asChild>
-                                <Link href="/profile" className="inline-flex items-center justify-center rounded-[12px] bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground">Open Profile</Link>
+                                <Link href="/profile" className="inline-flex items-center justify-center rounded-[12px] bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground">ดูโปรไฟล์</Link>
                               </SheetClose>
                               <Button
                                 type="button"
@@ -404,17 +404,17 @@ export function Navigation({ isLoggedIn = false, userName, variant = "page" }: N
                                   if (typeof window !== "undefined") window.location.href = "/"
                                 }}
                               >
-                                Logout
+                                ออกจากระบบ
                               </Button>
                             </div>
                           </>
                         ) : (
                           <div className="grid grid-cols-2 gap-3">
                             <SheetClose asChild>
-                              <Link href="/login" className="inline-flex items-center justify-center rounded-[12px] border border-border bg-card/70 px-4 py-3 text-sm font-medium text-foreground">Login</Link>
+                              <Link href="/login" className="inline-flex items-center justify-center rounded-[12px] border border-border bg-card/70 px-4 py-3 text-sm font-medium text-foreground">เข้าสู่ระบบ</Link>
                             </SheetClose>
                             <SheetClose asChild>
-                              <Link href="/register" className="inline-flex items-center justify-center rounded-[12px] bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground">Register</Link>
+                              <Link href="/register" className="inline-flex items-center justify-center rounded-[12px] bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground">สมัครสมาชิก</Link>
                             </SheetClose>
                           </div>
                         )}
