@@ -755,13 +755,23 @@ export default function AIPredictionPageClient() {
                               </span>
                               <span
                                 className={cn(
-                                  "inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold",
+                                  "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold",
                                   isUnlocked
                                     ? "border-primary/25 bg-primary/10 text-primary"
                                     : "border-amber-400/20 bg-amber-400/10 text-amber-700 dark:text-amber-200",
                                 )}
                               >
-                                {isUnlocked ? "ปลดล็อกแล้ว" : "ล็อก 1 เหรียญ"}
+                                {isUnlocked ? (
+                                  <>
+                                    <ShieldCheck className="h-3.5 w-3.5" />
+                                    ดูผลได้แล้ว
+                                  </>
+                                ) : (
+                                  <>
+                                    <Lock className="h-3.5 w-3.5" />
+                                    ใช้ 1 เหรียญเพื่อดูผล
+                                  </>
+                                )}
                               </span>
                             </div>
 
