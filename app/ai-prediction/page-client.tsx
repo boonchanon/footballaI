@@ -553,13 +553,39 @@ export default function AIPredictionPageClient() {
             </div>
 
             <Card className="border-primary/20 bg-card dark:bg-[linear-gradient(135deg,rgba(184,255,0,0.08),rgba(255,255,255,0.02))] text-foreground dark:text-white">
+              {!authToken ? (
+                <CardContent className="p-5">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground dark:text-slate-400">Coin Wallet</p>
+                      <p className="mt-2 text-lg font-bold">เข้าสู่ระบบเพื่อดูเหรียญของคุณ</p>
+                      <p className="mt-2 text-sm text-muted-foreground dark:text-slate-300">
+                        ต้องเข้าสู่ระบบก่อนจึงจะดูเหรียญคงเหลือ ซื้อเหรียญ และปลดล็อกผลทำนายได้
+                      </p>
+                    </div>
+                    <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-primary/12 text-primary">
+                      <Lock className="h-6 w-6" />
+                    </span>
+                  </div>
+
+                  <Button asChild className="mt-5 h-12 w-full rounded-full bg-primary font-black text-primary-foreground hover:bg-primary-hover">
+                    <Link href="/login">เข้าสู่ระบบ</Link>
+                  </Button>
+                  <p className="mt-3 text-center text-sm text-muted-foreground dark:text-slate-400">
+                    ยังไม่มีบัญชี?{" "}
+                    <Link href="/register" className="font-semibold text-primary underline-offset-4 hover:underline">
+                      สมัครสมาชิก
+                    </Link>
+                  </p>
+                </CardContent>
+              ) : (
               <CardContent className="p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground dark:text-slate-400">Coin Wallet</p>
                     <p className="mt-2 font-ai-data text-4xl font-black text-primary">{hasDayPass ? "Full" : remainingCredits}</p>
                     <p className="mt-2 text-sm text-muted-foreground dark:text-slate-300">
-                      {hasDayPass ? "คุณมีแพ็กปลดล็อกทั้งรายการ ดูได้ทุกคู่" : authToken ? `เหรียญทั้งหมด ${totalCreditLimit} เหลือใช้ ${remainingCredits}` : "ล็อกอินเพื่อดูเหรียญคงเหลือ"}
+                      {hasDayPass ? "คุณมีแพ็กปลดล็อกทั้งรายการ ดูได้ทุกคู่" : `เหรียญทั้งหมด ${totalCreditLimit} เหลือใช้ ${remainingCredits}`}
                     </p>
                   </div>
                   <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/12 text-primary">
@@ -588,6 +614,7 @@ export default function AIPredictionPageClient() {
                 {paymentError ? <p className="mt-3 text-sm text-rose-700 dark:text-rose-300">{paymentError}</p> : null}
                 {paymentLoading ? <p className="mt-3 text-sm text-muted-foreground dark:text-slate-400">กำลังโหลดกระเป๋าเหรียญ...</p> : null}
               </CardContent>
+              )}
             </Card>
           </div>
         </div>
