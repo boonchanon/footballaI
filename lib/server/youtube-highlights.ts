@@ -1,4 +1,6 @@
+import { connectDatabase } from "./db"
 import { readLastGood, saveLastGood } from "./last-good-cache"
+import { AppSetting } from "./models"
 
 // Highlights are only ever embedded (played from YouTube), never downloaded, and only from
 // channels that hold Premier League rights in Thailand, so every clip shown is the rights
@@ -237,6 +239,21 @@ export async function findMatchHighlight(match: MatchInfo): Promise<HighlightVid
 export async function refreshHighlightFeed() {
   const feed = await loadHighlightFeed()
   return { stored: feed.length, latest: feed[0]?.publishedAt || null }
+}
+
+// Latest matches that already have a stored highlight, newest clip first (for the home page).
+export async function listRecentHighlights(limit = 8) {
+  await connectDatabase()
+  const docs = await AppSetting.find({ key: /^cache:highlight:/, "value.video.videoId": { $exists: true } })
+    .sort({ "value.video.publishedAt": -1 })
+    .limit(limit)
+    .lean<Array<{ key: string; value: StoredResult }>>()
+  return docs.flatMap((doc) => (doc.value?.video ? [{ matchId: doc.key.replace("cache:highlight:", ""), video: doc.value.video }] : []))
+}
+
+// True when Thai text names a Premier League club (used to pick PL clips from mixed feeds).
+export function mentionsPremierLeagueClub(text: string) {
+  return Object.values(THAI_NAMES).some((pattern) => pattern.test(text))
 }
 
 export const __testing = { titleMatches, publishedInWindow }

@@ -188,7 +188,8 @@ async function syncLinkedMediaEntity(media: any, action: "approve" | "reject" | 
         story.video = ""
       }
       story.status = "published"
-      story.expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
+      // Approval never extends a story: it still expires 24 hours after it was posted.
+      story.expiresAt = new Date(new Date(story.createdAt || Date.now()).getTime() + 24 * 60 * 60 * 1000)
       story.moderation = {
         ...(story.moderation?.toObject?.() || story.moderation || {}),
         status: "approved",
@@ -428,7 +429,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     if (contentType === "story") {
       target.status = action === "hide" ? "hidden" : getPublicationStatusForModeration(moderationStatus)
       if (action === "approve") {
-        target.expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000)
+        target.expiresAt = new Date(new Date(target.createdAt || Date.now()).getTime() + 24 * 60 * 60 * 1000)
         if (target.mediaId) {
           const linkedMedia = await CommunityMedia.findById(target.mediaId)
           if (linkedMedia) {

@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextRequest, NextResponse, after } from "next/server"
 
 import { formatDateThai, getTimeAgoThai } from "@/lib/sportmonks"
 import { getNewsApiConfig } from "@/lib/server/app-settings"
@@ -308,6 +308,7 @@ async function translateArticlesWithAi(articles: RawNewsArticle[], topic: NewsTo
       },
       body: JSON.stringify(payload),
       next: { revalidate: 0 },
+      signal: AbortSignal.timeout(90_000),
     })
 
     if (!response.ok) {
@@ -343,7 +344,7 @@ async function fetchRealNews(topic: NewsTopic): Promise<NewsArticle[]> {
   try {
     const response = await fetch(
       `https://gnews.io/api/v4/search?q=${encodeURIComponent(config.query)}&lang=en&max=${GNEWS_MAX_ARTICLES}&apikey=${apiKey}`,
-      { next: { revalidate: 600 } },
+      { next: { revalidate: 600 }, signal: AbortSignal.timeout(10_000) },
     )
 
     if (!response.ok) {
@@ -563,6 +564,36 @@ function buildNewsStats(articles: NewsArticle[]) {
   }
 }
 
+// Fetching from GNews and translating with the AI takes 20-50 s, so visitors are served the
+// last translated batch from MongoDB right away and the refresh runs after the response.
+const NEWS_FRESH_MS = 15 * 60 * 1000
+const refreshing = new Map<NewsTopic, Promise<NewsArticle[]>>()
+
+function refreshNews(topic: NewsTopic) {
+  const running = refreshing.get(topic)
+  if (running) return running
+  const task = fetchRealNews(topic)
+    .then(async (articles) => {
+      if (articles.length > 0) await saveLastGood(`news:${topic}`, articles)
+      return articles
+    })
+    .catch((error) => {
+      console.error("News refresh failed:", error)
+      return [] as NewsArticle[]
+    })
+    .finally(() => refreshing.delete(topic))
+  refreshing.set(topic, task)
+  return task
+}
+
+function sortNews(articles: NewsArticle[]) {
+  return articles.sort((a, b) => {
+    if (a.isFeatured) return -1
+    if (b.isFeatured) return 1
+    return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
+  })
+}
+
 export async function GET(request: NextRequest) {
   try {
     const topic = parseTopic(request.nextUrl.searchParams.get("topic"))
@@ -585,17 +616,28 @@ export async function GET(request: NextRequest) {
       })
     }
 
-    const realNews = await fetchRealNews(topic)
-    if (realNews.length > 0) await saveLastGood(`news:${topic}`, realNews)
+    const cached = await readLastGood<NewsArticle[]>(`news:${topic}`)
+    if (cached?.value?.length) {
+      if (Date.now() - cached.updatedAt.getTime() > NEWS_FRESH_MS) after(() => refreshNews(topic))
+      const articles = sortNews(cached.value.map((article) => ({ ...article, timeAgo: getTimeAgoThai(article.publishedAt) })))
+      const lastUpdated = cached.updatedAt.toISOString()
+      return NextResponse.json({
+        topic,
+        articles,
+        lastUpdated,
+        lastUpdatedThai: formatDateThai(lastUpdated),
+        source: "gnews",
+        stats: buildNewsStats(articles),
+      })
+    }
+
+    // Nothing stored yet (first run): this one request has to wait for the full fetch.
+    const realNews = await refreshNews(topic)
     const fallback = realNews.length > 0 ? null : await getNewsWhenProviderFails(topic)
     const articles = fallback ? fallback.articles : realNews
     const lastUpdated = fallback ? fallback.lastUpdated : new Date().toISOString()
 
-    const sortedArticles = articles.sort((a, b) => {
-      if (a.isFeatured) return -1
-      if (b.isFeatured) return 1
-      return new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime()
-    })
+    const sortedArticles = sortNews(articles)
 
     return NextResponse.json({
       topic,

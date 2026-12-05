@@ -74,10 +74,9 @@ export function NewsFeed() {
         {featuredNews && (
           <a href={featuredNews.url || "#"} className="group block" target="_blank" rel="noopener noreferrer">
             <div className="relative aspect-video bg-muted">
-              <Image
-                src={featuredNews.image || "/placeholder.svg"}
+              <NewsImage
+                src={featuredNews.image}
                 alt={featuredNews.title}
-                fill
                 className="object-cover transition-transform duration-500 group-hover:scale-105"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-background via-background/50 to-transparent" />
@@ -106,10 +105,9 @@ export function NewsFeed() {
               rel="noopener noreferrer"
             >
               <div className="relative h-20 w-20 flex-shrink-0 overflow-hidden rounded-lg bg-muted">
-                <Image
-                  src={news.image || "/placeholder.svg"}
+                <NewsImage
+                  src={news.image}
                   alt={news.title}
-                  fill
                   className="object-cover transition-transform duration-300 group-hover:scale-105"
                 />
               </div>
@@ -140,4 +138,12 @@ export function NewsFeed() {
       </CardContent>
     </Card>
   )
+}
+
+// News sites sometimes serve broken images (bad certificate, hotlink blocking); fall back to
+// our own picture instead of showing an empty box with the alt text.
+function NewsImage({ src, alt, className }: { src?: string; alt: string; className?: string }) {
+  const [failed, setFailed] = useState(false)
+  const url = !src || failed ? "/football-stadium-night-lights-premier-league.jpg" : src
+  return <Image src={url} alt={alt} fill unoptimized={url.startsWith("http")} onError={() => setFailed(true)} className={className} />
 }

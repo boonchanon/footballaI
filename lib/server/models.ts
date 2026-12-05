@@ -559,12 +559,33 @@ const postLikeSchema =
     {
       post: { type: Schema.Types.ObjectId, ref: "CommunityPost", required: true, index: true },
       user: { type: Schema.Types.ObjectId, ref: "User", required: true, index: true },
+      // like | goal | fire | laugh | sad (older docs without it count as "like")
+      reaction: { type: String, default: "like" },
     },
     { timestamps: true },
   )
 
 if (!models.PostLike) {
   postLikeSchema.index({ post: 1, user: 1 }, { unique: true })
+}
+if (!postLikeSchema.path("reaction")) {
+  postLikeSchema.add({ reaction: { type: String, default: "like" } })
+}
+
+// One vote per user per fixture for the community "who wins?" poll.
+const matchPollVoteSchema =
+  models.MatchPollVote?.schema ||
+  new Schema(
+    {
+      fixtureId: { type: String, required: true, index: true },
+      user: { type: Schema.Types.ObjectId, ref: "User", required: true },
+      choice: { type: String, enum: ["home", "draw", "away"], required: true },
+    },
+    { timestamps: true },
+  )
+
+if (!models.MatchPollVote) {
+  matchPollVoteSchema.index({ fixtureId: 1, user: 1 }, { unique: true })
 }
 
 const friendRequestSchema =
@@ -1274,6 +1295,7 @@ export const Comment = models.Comment || model("Comment", commentSchema)
 export const CommunityPost = models.CommunityPost || model("CommunityPost", communityPostSchema)
 export const CommunityReport = models.CommunityReport || model("CommunityReport", communityReportSchema)
 export const PostLike = models.PostLike || model("PostLike", postLikeSchema)
+export const MatchPollVote = models.MatchPollVote || model("MatchPollVote", matchPollVoteSchema)
 export const FriendRequest = models.FriendRequest || model("FriendRequest", friendRequestSchema)
 export const Friendship = models.Friendship || model("Friendship", friendshipSchema)
 export const Conversation = models.Conversation || model("Conversation", conversationSchema)
