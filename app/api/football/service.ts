@@ -832,15 +832,12 @@ function getTeamFormationFromLineup(match: any, teamId: string) {
   const homeId = String(match?.match_hometeam_id || match?.home_team_key || "")
   const awayId = String(match?.match_awayteam_id || match?.away_team_key || "")
 
-  if (normalizedTeamId && normalizedTeamId === homeId) {
-    return String(match?.lineup?.home?.formation || "")
-  }
+  const homeFormation = String(match?.event_home_formation || match?.lineup?.home?.formation || "")
+  const awayFormation = String(match?.event_away_formation || match?.lineup?.away?.formation || "")
 
-  if (normalizedTeamId && normalizedTeamId === awayId) {
-    return String(match?.lineup?.away?.formation || "")
-  }
-
-  return String(match?.lineup?.home?.formation || match?.lineup?.away?.formation || "")
+  if (normalizedTeamId && normalizedTeamId === homeId) return homeFormation
+  if (normalizedTeamId && normalizedTeamId === awayId) return awayFormation
+  return homeFormation || awayFormation
 }
 
 function mapCachedFixture(doc: any) {
@@ -965,27 +962,43 @@ function mapFixtureEventItem(item: any) {
   return events.sort((left, right) => (left.time.elapsed || 0) - (right.time.elapsed || 0))
 }
 
-function mapFixtureLineupSide(side: any) {
-  const normalizeLineupPosition = (value: any, fallback: string) => {
-    const raw = String(value || "").trim().toUpperCase()
-    const mappedNumeric: Record<string, string> = {
-      "1": "GK",
-      "2": "RB",
-      "3": "RCB",
-      "4": "LCB",
-      "5": "LB",
-      "6": "RCM",
-      "7": "CM",
-      "8": "LCM",
-      "9": "RW",
-      "10": "ST",
-      "11": "LW",
-      "0": fallback,
-    }
+// AllSportsAPI gives each starter a slot number (1 = goalkeeper, then defence to attack) and
+// puts the real formation on the fixture (event_home_formation / event_away_formation).
+function parseFormation(value: unknown) {
+  const lines = String(value || "")
+    .split("-")
+    .map((part) => Number(part.trim()))
+    .filter((part) => Number.isInteger(part) && part > 0)
+  return lines.reduce((sum, part) => sum + part, 0) === 10 ? lines : []
+}
 
-    if (!raw) return fallback
-    return mappedNumeric[raw] || raw || fallback
+function lineupRoleForSlot(slot: number, formationLines: number[]) {
+  if (slot === 1) return "GK"
+  if (!formationLines.length || !Number.isInteger(slot) || slot < 2) return ""
+  let cursor = 2
+  for (let index = 0; index < formationLines.length; index += 1) {
+    cursor += formationLines[index]
+    if (slot < cursor) return index === 0 ? "DF" : index === formationLines.length - 1 ? "FW" : "MF"
   }
+  return ""
+}
+
+function mapFixtureLineupSide(side: any, fixtureFormation?: unknown) {
+  const formation = String(fixtureFormation || side?.formation || "").trim()
+  const formationLines = parseFormation(formation)
+  const slotOf = (player: any) => Number(player?.lineup_position ?? player?.player_position ?? player?.position)
+  const roleOf = (player: any, fallback: string) => {
+    const raw = player?.lineup_position ?? player?.player_position ?? player?.position
+    const slot = Number(raw)
+    if (Number.isInteger(slot) && slot > 0) return lineupRoleForSlot(slot, formationLines) || fallback
+    const text = String(raw || "").trim().toUpperCase()
+    return text && text !== "0" ? text : fallback
+  }
+  const starters = (Array.isArray(side?.starting_lineups) ? [...side.starting_lineups] : []).sort((left: any, right: any) => {
+    const l = slotOf(left)
+    const r = slotOf(right)
+    return (Number.isFinite(l) ? l : 99) - (Number.isFinite(r) ? r : 99)
+  })
 
   const coachSource = Array.isArray(side?.coach)
     ? side.coach[0]
@@ -994,7 +1007,7 @@ function mapFixtureLineupSide(side: any) {
       : side?.coach || side?.coaches || null
 
   return {
-    formation: String(side?.formation || "4-3-3"),
+    formation,
     coach: {
       name: String(
         coachSource?.lineup_player ||
@@ -1003,14 +1016,14 @@ function mapFixtureLineupSide(side: any) {
           "",
       ),
     },
-    startXI: (Array.isArray(side?.starting_lineups) ? side.starting_lineups : []).map((player: any) => ({
+    startXI: starters.map((player: any) => ({
       player: {
         id: Number(player.player_key || player.lineup_player_id || player.player_id || 0),
         name: String(player.lineup_player || player.player || player.player_name || ""),
         number: Number(player.lineup_number || player.player_number || 0),
-        pos: normalizeLineupPosition(player.lineup_position || player.player_position || player.position, "CM"),
-        rating: Number(player.lineup_rating || player.player_rating || 7),
-        grid: normalizeLineupPosition(player.lineup_position || player.player_position || player.position, "CM"),
+        pos: roleOf(player, "MF"),
+        rating: Number(player.lineup_rating || player.player_rating) || null,
+        grid: String(slotOf(player) || ""),
       },
     })),
     substitutes: (Array.isArray(side?.substitutes) ? side.substitutes : []).map((player: any) => ({
@@ -1018,7 +1031,7 @@ function mapFixtureLineupSide(side: any) {
         id: Number(player.player_key || player.lineup_player_id || player.player_id || 0),
         name: String(player.lineup_player || player.player || player.player_name || ""),
         number: Number(player.lineup_number || player.player_number || 0),
-        pos: normalizeLineupPosition(player.lineup_position || player.player_position || player.position, "SUB"),
+        pos: "SUB",
       },
     })),
   }
@@ -1852,8 +1865,8 @@ export const footballService = {
     const lineupSource = fixture?.lineup || fixture?.lineups
     if (!lineupSource) return []
 
-    const home = mapFixtureLineupSide(lineupSource.home || lineupSource.home_team || {})
-    const away = mapFixtureLineupSide(lineupSource.away || lineupSource.away_team || {})
+    const home = mapFixtureLineupSide(lineupSource.home || lineupSource.home_team || {}, fixture?.event_home_formation)
+    const away = mapFixtureLineupSide(lineupSource.away || lineupSource.away_team || {}, fixture?.event_away_formation)
 
     const hasHomePlayers = home.startXI.length > 0 || home.substitutes.length > 0
     const hasAwayPlayers = away.startXI.length > 0 || away.substitutes.length > 0

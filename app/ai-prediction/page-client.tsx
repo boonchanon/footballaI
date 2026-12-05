@@ -382,6 +382,14 @@ export default function AIPredictionPageClient() {
     if (!weeks.length) return
     if (!hasPickedWeek.current) {
       hasPickedWeek.current = true
+      // /ai-prediction?match=<fixtureId> (linked from the match page) opens that match directly.
+      const requestedId = new URLSearchParams(window.location.search).get("match")
+      const requestedWeek = requestedId ? weeks.find((item) => item.matches.some((fixture) => fixture.id === requestedId)) : undefined
+      if (requestedWeek && requestedId) {
+        setSelectedWeek(requestedWeek.week)
+        selectMatch(requestedId)
+        return
+      }
       const currentWeek = weeks.find((item) => item.matches.some((fixture) => !fixture.status.isFinished)) ?? weeks[weeks.length - 1]
       const firstOpenMatch = currentWeek.matches.find((fixture) => !fixture.status.isFinished) ?? currentWeek.matches[0]
       setSelectedWeek(currentWeek.week)
