@@ -1057,13 +1057,6 @@ function buildDirectoryCommunityTotals(fixtures: CommunityMatchRoomFixture[], ro
   )
 }
 
-function getEventIcon(event: TimelineMatchEvent) {
-  if (event.type === "goal") return "⚽"
-  if (event.type === "yellow_card") return "▰"
-  if (event.type === "red_card") return "■"
-  return "⇄"
-}
-
 function CompactEmptyState({ message, description, icon }: { message: string; description?: string; icon?: ReactNode }) {
   return (
     <div className="flex min-h-[62px] items-center gap-3 rounded-lg border border-border bg-surface-2 px-3.5 py-3 text-sm text-muted-foreground">
@@ -1072,18 +1065,6 @@ function CompactEmptyState({ message, description, icon }: { message: string; de
         <span className="block font-medium text-foreground/80">{message}</span>
         {description ? <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">{description}</span> : null}
       </span>
-    </div>
-  )
-}
-
-function LiveEmptyBanner() {
-  return (
-    <div className="theme-surface flex min-h-[72px] flex-wrap items-center gap-3 rounded-xl border px-4 py-3">
-      <Badge className="rounded-full bg-red-500 px-2 py-0.5 text-[11px] text-white hover:bg-red-500">LIVE</Badge>
-      <div className="min-w-0">
-        <p className="text-sm font-semibold text-foreground">ไม่มีการแข่งขันสดในขณะนี้</p>
-        <p className="mt-0.5 text-xs text-muted-foreground">ดูแมตช์ที่กำลังจะเริ่มด้านล่าง</p>
-      </div>
     </div>
   )
 }
@@ -1098,167 +1079,6 @@ function MatchHubDirectorySkeleton() {
         {[0, 1, 2].map((item) => <div key={item} className="h-36 animate-pulse rounded-xl border border-border bg-muted/45 motion-reduce:animate-none" />)}
       </div>
     </div>
-  )
-}
-
-function PremierMatchCard({
-  fixture,
-  stats,
-  onToggleFollow,
-  followingBusy,
-}: {
-  fixture: CommunityMatchRoomFixture
-  stats?: MatchRoomStats
-  onToggleFollow: (fixture: CommunityMatchRoomFixture, nextFollow: boolean) => void
-  followingBusy?: boolean
-}) {
-  const displayState = getMatchHubDisplayState({ status: fixture.status, isFinished: fixture.isFinished })
-  const activityCount = Number(stats?.newRoomMessageCount || stats?.discussions || stats?.followers || 0)
-  return (
-    <div className="theme-surface min-w-[240px] flex-1 rounded-xl border p-3.5 transition hover:border-primary/35 hover:bg-primary/10">
-      <div className="mb-3 flex items-center justify-between">
-        <span className={cn("font-status text-sm font-bold", displayState === "live" ? "text-primary" : "text-muted-foreground")}>{displayState === "live" ? getFixtureMinuteLabel(fixture) : formatKickoff(fixture)}</span>
-        {displayState === "live" ? <Badge className="rounded-full bg-red-500 px-2 py-0.5 font-status text-[10px] text-white hover:bg-red-500">LIVE</Badge> : null}
-      </div>
-      <Link href={`/community/matches/${fixture.id}`} className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60">
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
-          <div className="min-w-0 text-center">
-            <TeamLogo src={fixture.homeLogo} name={fixture.homeTeam} />
-            <p className="mt-2 truncate font-football text-sm">{fixture.homeTeam}</p>
-          </div>
-          <p className="text-center font-score text-2xl font-black">{getScoreLabel(fixture)}</p>
-          <div className="min-w-0 text-center">
-            <TeamLogo src={fixture.awayLogo} name={fixture.awayTeam} />
-            <p className="mt-2 truncate font-football text-sm">{fixture.awayTeam}</p>
-          </div>
-        </div>
-        <div className="mt-3 space-y-1.5 text-center text-xs text-muted-foreground">
-          {fixture.venue ? <p className="truncate">{fixture.venue}</p> : null}
-          {activityCount > 0 ? <p><span className="text-primary">●</span> {activityCount.toLocaleString("th-TH")} กำลังคุย</p> : null}
-        </div>
-      </Link>
-      <div className="mt-3 grid grid-cols-2 gap-2">
-        <Button asChild className="rounded-lg">
-          <Link href={`/community/matches/${fixture.id}`}>เข้าร่วมห้อง</Link>
-        </Button>
-        <Button
-          type="button"
-          variant={stats?.isFollowing ? "default" : "outline"}
-          disabled={followingBusy}
-          onClick={() => onToggleFollow(fixture, !stats?.isFollowing)}
-          className="rounded-lg border-border"
-        >
-          {stats?.isFollowing ? "ติดตามแล้ว" : "ติดตาม"}
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-function UpcomingMatchesPanel({
-  fixtures,
-  stats,
-  onToggleFollow,
-  followingBusyId,
-}: {
-  fixtures: CommunityMatchRoomFixture[]
-  stats?: CommunityMatchRoomResponse["roomStats"]
-  onToggleFollow: (fixture: CommunityMatchRoomFixture, nextFollow: boolean) => void
-  followingBusyId: string | null
-}) {
-  return (
-    <section className="theme-surface rounded-xl border p-3.5">
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-base font-semibold">กำลังจะเริ่ม</h2>
-        <Link href="/community/matches" className="text-xs text-primary">ดูทั้งหมด ›</Link>
-      </div>
-      {fixtures.length ? (
-        <div className="space-y-2.5">
-          {fixtures.map((fixture) => (
-            <div key={fixture.id} className="rounded-lg border border-border bg-surface-2 p-2.5">
-              <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-sm">
-                <div className="min-w-0 text-center">
-                  <TeamLogo src={fixture.homeLogo} name={fixture.homeTeam} size="sm" />
-                  <p className="mt-1 truncate text-[11px]">{fixture.homeTeam}</p>
-                </div>
-                <span className="text-xs font-semibold text-muted-foreground">vs</span>
-                <div className="min-w-0 text-center">
-                  <TeamLogo src={fixture.awayLogo} name={fixture.awayTeam} size="sm" />
-                  <p className="mt-1 truncate text-[11px]">{fixture.awayTeam}</p>
-                </div>
-              </div>
-              <div className="mt-2 flex items-center justify-between gap-2">
-                <p className="min-w-0 truncate text-[11px] text-muted-foreground">{formatKickoff(fixture)}{fixture.venue ? ` · ${fixture.venue}` : ""}</p>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={followingBusyId === fixture.id}
-                  onClick={() => onToggleFollow(fixture, !stats?.[fixture.id]?.isFollowing)}
-                  className="h-8 shrink-0 rounded-lg border-border px-2.5 text-xs"
-                >
-                  เตือนฉัน
-                </Button>
-              </div>
-              {Number(stats?.[fixture.id]?.followers || 0) > 0 ? <p className="mt-1 text-xs text-muted-foreground"><span className="text-primary">●</span> {stats?.[fixture.id]?.followers} followers</p> : null}
-            </div>
-          ))}
-        </div>
-      ) : <CompactEmptyState message="ยังไม่มีแมตช์ที่กำลังจะเริ่ม" description="เช็กตารางในวันถัดไป" icon={<CalendarClock className="h-4 w-4" />} />}
-    </section>
-  )
-}
-
-function MatchEventsPanel({ fixture, events }: { fixture: CommunityMatchRoomFixture | null; events: TimelineMatchEvent[] }) {
-  const isUpcoming = fixture ? getMatchHubDisplayState({ status: fixture.status, isFinished: fixture.isFinished }) === "upcoming" : false
-  return (
-    <section className="theme-surface rounded-xl border p-3.5">
-      <div className="mb-3 flex items-start justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-base font-semibold">Match Events / เหตุการณ์สำคัญ</h2>
-            {fixture && getMatchHubDisplayState({ status: fixture.status, isFinished: fixture.isFinished }) === "live" ? <Badge className="rounded-full bg-red-500 px-2 py-0.5 text-[10px] text-white hover:bg-red-500">LIVE</Badge> : null}
-          </div>
-          <p className="mt-1 text-xs text-muted-foreground">อัปเดตเหตุการณ์สำคัญจาก provider เท่านั้น</p>
-        </div>
-      </div>
-      {fixture ? (
-        <div className="mb-3 grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-lg border border-border bg-surface-2 p-3">
-          <div className="min-w-0 text-center">
-            <TeamLogo src={fixture.homeLogo} name={fixture.homeTeam} size="sm" />
-            <span className="mt-1 block truncate text-xs">{fixture.homeTeam}</span>
-          </div>
-          <div className="text-center">
-            <p className="font-score text-3xl font-black leading-none">{getScoreLabel(fixture)}</p>
-            <p className="mt-1 font-status text-xs font-bold text-primary">{events[0]?.minute ? `${events[0].minute}'` : getHubMatchStatusLabel(fixture)}</p>
-          </div>
-          <div className="min-w-0 text-center">
-            <TeamLogo src={fixture.awayLogo} name={fixture.awayTeam} size="sm" />
-            <span className="mt-1 block truncate text-xs">{fixture.awayTeam}</span>
-          </div>
-        </div>
-      ) : null}
-      {events.length ? (
-        <div className="relative space-y-1 before:absolute before:left-[53px] before:top-3 before:h-[calc(100%-24px)] before:w-px before:bg-border">
-          {events.slice(0, 6).map((event) => (
-            <div key={event.id} className="grid grid-cols-[42px_24px_1fr_auto] gap-3 py-2 text-sm">
-              <span className="text-muted-foreground">{event.minute ? `${event.minute}'` : "-"}</span>
-              <span className={cn("relative z-10 flex h-6 w-6 items-center justify-center rounded-full bg-card text-center text-xs ring-1 ring-border", event.type === "yellow_card" && "text-yellow-600 dark:text-yellow-300", event.type === "red_card" && "text-red-500 dark:text-red-400")}>{getEventIcon(event)}</span>
-              <div className="min-w-0">
-                <p className="truncate font-medium">{event.player || event.team || event.type.replace("_", " ")}</p>
-                {event.assist ? <p className="truncate text-xs text-muted-foreground">Assist: {event.assist}</p> : event.detail ? <p className="truncate text-xs text-muted-foreground">{event.detail}</p> : null}
-              </div>
-              {event.type === "goal" ? <span className="text-primary">{event.team || ""}</span> : null}
-            </div>
-          ))}
-        </div>
-      ) : <CompactEmptyState message={isUpcoming ? "Match Events จะปรากฏเมื่อการแข่งขันเริ่ม" : "ยังไม่มีเหตุการณ์สำคัญจากผู้ให้บริการ"} description={isUpcoming ? "ข้อมูลจะอัปเดตจากผู้ให้บริการเมื่อมีเหตุการณ์จริง" : "Panel นี้จะขยายเป็น timeline เมื่อ provider ส่งเหตุการณ์"} icon={<Info className="h-4 w-4" />} />}
-      {events.length ? (
-        <Button asChild variant="outline" className="mt-4 w-full rounded-xl border-border">
-          <Link href={fixture ? `/community/matches/${fixture.id}` : "/community/matches"}>ดูเหตุการณ์ทั้งหมด ›</Link>
-        </Button>
-      ) : null}
-    </section>
   )
 }
 
@@ -1675,6 +1495,163 @@ export function CommunityMatchCardsSection({ data, isLoading }: { data?: Communi
   )
 }
 
+const kickoffTimeFormatter = new Intl.DateTimeFormat("th-TH", { timeZone: "Asia/Bangkok", hour: "2-digit", minute: "2-digit" })
+
+function formatKickoffTime(fixture: CommunityMatchRoomFixture) {
+  const date = new Date(fixture.kickoff)
+  return Number.isNaN(date.getTime()) ? "--:--" : kickoffTimeFormatter.format(date)
+}
+
+function sameTeam(eventTeam: string | null | undefined, teamName: string) {
+  const left = String(eventTeam || "").toLowerCase().trim()
+  const right = teamName.toLowerCase().trim()
+  return Boolean(left && right && (left === right || left.includes(right) || right.includes(left)))
+}
+
+function GoalList({ events, align }: { events: TimelineMatchEvent[]; align: "left" | "right" }) {
+  if (!events.length) return null
+  return (
+    <div className={cn("mt-1 space-y-0.5 text-[11px] leading-4 text-muted-foreground", align === "right" && "text-right")}>
+      {events.slice(0, 4).map((event) => (
+        <p key={event.id} className="truncate">
+          ⚽ {event.player || "ประตู"} {event.minute ? `${event.minute}'` : ""}
+        </p>
+      ))}
+    </div>
+  )
+}
+
+function MatchDayCard({
+  fixture,
+  stats,
+  onToggleFollow,
+  followingBusy,
+  nowMs,
+}: {
+  fixture: CommunityMatchRoomFixture
+  stats?: MatchRoomStats
+  onToggleFollow: (fixture: CommunityMatchRoomFixture, nextFollow: boolean) => void
+  followingBusy?: boolean
+  nowMs: number
+}) {
+  const state = getMatchHubDisplayState({ status: fixture.status, isFinished: fixture.isFinished })
+  const live = state === "live"
+  const finished = state === "finished"
+  const upcoming = state === "upcoming"
+  const showScore = (live || finished) && fixture.homeScore !== null && fixture.awayScore !== null
+  const goals = normalizeTimelineMatchEvents(fixture.events).filter((event) => event.type === "goal")
+  const homeGoals = goals.filter((event) => sameTeam(event.team, fixture.homeTeam)).sort((a, b) => Number(a.minute || 0) - Number(b.minute || 0))
+  const awayGoals = goals.filter((event) => sameTeam(event.team, fixture.awayTeam)).sort((a, b) => Number(a.minute || 0) - Number(b.minute || 0))
+  const talking = Number(stats?.newRoomMessageCount || stats?.discussions || 0)
+  const followers = Number(stats?.followers || 0)
+  const kickoffMs = parseRoomTime(fixture.kickoff) || 0
+  const startsSoon = upcoming && kickoffMs > nowMs && kickoffMs - nowMs < 24 * 3600000
+  const href = `/community/matches/${fixture.id}`
+
+  return (
+    <article
+      className={cn(
+        "group relative overflow-hidden rounded-2xl border bg-card p-4 transition hover:-translate-y-0.5 hover:shadow-lg",
+        live ? "border-red-500/50 shadow-[0_0_0_1px_rgba(239,68,68,0.12)]" : "border-border hover:border-primary/40",
+      )}
+    >
+      {live ? <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-red-500 via-orange-400 to-red-500" /> : null}
+      <div className="flex items-center justify-between gap-2 text-xs">
+        {live ? (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-red-500 px-2.5 py-1 font-bold text-white">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+            LIVE {getFixtureMinuteLabel(fixture)}
+          </span>
+        ) : finished ? (
+          <span className="rounded-full bg-muted px-2.5 py-1 font-semibold text-muted-foreground">จบการแข่งขัน</span>
+        ) : state === "postponed" || state === "cancelled" ? (
+          <span className="rounded-full bg-amber-500/15 px-2.5 py-1 font-semibold text-amber-600">{getHubMatchStatusLabel(fixture)}</span>
+        ) : (
+          <span className="flex items-center gap-2">
+            <span className="rounded-full bg-primary/10 px-2.5 py-1 font-black text-primary">{formatKickoffTime(fixture)} น.</span>
+            {startsSoon ? <span className="font-semibold text-muted-foreground">อีก {formatDuration(kickoffMs - nowMs)}</span> : null}
+          </span>
+        )}
+        <button
+          type="button"
+          disabled={followingBusy}
+          onClick={() => onToggleFollow(fixture, !stats?.isFollowing)}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 font-semibold transition disabled:opacity-60",
+            stats?.isFollowing ? "border-primary/40 bg-primary/10 text-primary" : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
+          )}
+          aria-pressed={Boolean(stats?.isFollowing)}
+        >
+          {followingBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Bell className={cn("h-3.5 w-3.5", stats?.isFollowing && "fill-current")} />}
+          {stats?.isFollowing ? "ติดตามแล้ว" : upcoming ? "เตือนฉัน" : "ติดตาม"}
+        </button>
+      </div>
+
+      <Link href={href} className="mt-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-3 focus-visible:outline-none">
+        <div className="flex min-w-0 flex-col items-center text-center">
+          <TeamLogo src={fixture.homeLogo} name={fixture.homeTeam} />
+          <p className="mt-2 line-clamp-2 text-sm font-bold leading-tight">{fixture.homeTeam}</p>
+          <GoalList events={homeGoals} align="left" />
+        </div>
+        <div className="flex min-w-[84px] flex-col items-center pt-3">
+          {showScore ? (
+            <p className={cn("font-score text-3xl font-black tabular-nums leading-none", live && "text-red-500")}>
+              {fixture.homeScore} - {fixture.awayScore}
+            </p>
+          ) : (
+            <p className="text-xl font-black text-muted-foreground">VS</p>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-col items-center text-center">
+          <TeamLogo src={fixture.awayLogo} name={fixture.awayTeam} />
+          <p className="mt-2 line-clamp-2 text-sm font-bold leading-tight">{fixture.awayTeam}</p>
+          <GoalList events={awayGoals} align="right" />
+        </div>
+      </Link>
+
+      <div className="mt-4 flex items-center gap-3 border-t border-border pt-3">
+        <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+          {talking > 0 ? (
+            <>
+              <span className="text-primary">●</span> {talking.toLocaleString("th-TH")} ข้อความในห้อง
+            </>
+          ) : live ? (
+            "มาเปิดห้องคุยกันเลย!"
+          ) : finished ? (
+            "ยังไม่มีใครคุยหลังเกม"
+          ) : (
+            "ยังไม่มีใครคุย เป็นคนแรกเลย"
+          )}
+          {followers > 0 ? ` · ${followers.toLocaleString("th-TH")} คนติดตาม` : ""}
+        </p>
+        <Link
+          href={href}
+          className={cn(
+            "inline-flex shrink-0 items-center gap-1.5 rounded-full px-4 py-2 text-sm font-bold transition",
+            live ? "bg-red-500 text-white hover:bg-red-600" : "bg-primary text-primary-foreground hover:opacity-90",
+          )}
+        >
+          <MessageCircle className="h-4 w-4" />
+          {finished ? "คุยหลังเกม" : live ? "เข้าห้องสด" : "เข้าห้องคุย"}
+        </Link>
+      </div>
+    </article>
+  )
+}
+
+function MatchDaySection({ title, count, tone, children }: { title: string; count: number; tone?: "live"; children: ReactNode }) {
+  return (
+    <section className="space-y-2.5">
+      <div className="flex items-center gap-2">
+        {tone === "live" ? <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" /> : null}
+        <h2 className="text-base font-black">{title}</h2>
+        <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">{count}</span>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">{children}</div>
+    </section>
+  )
+}
+
 export function MatchRoomsDirectory() {
   const router = useRouter()
   const pathname = usePathname()
@@ -1705,6 +1682,14 @@ export function MatchRoomsDirectory() {
   const upcomingFixtures = visibleFixtures
     .filter((fixture) => getMatchHubDisplayState({ status: fixture.status, isFinished: fixture.isFinished }) === "upcoming")
     .sort((a, b) => getFixtureTime(a) - getFixtureTime(b))
+  const finishedFixtures = visibleFixtures
+    .filter((fixture) => !liveFixtures.includes(fixture) && !upcomingFixtures.includes(fixture))
+    .sort((a, b) => getFixtureTime(b) - getFixtureTime(a))
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNowMs(Date.now()), 30000)
+    return () => window.clearInterval(timer)
+  }, [])
   const eventFixture = liveFixtures[0] || visibleFixtures.find((fixture) => normalizeTimelineMatchEvents(fixture.events).length) || visibleFixtures[0] || null
   const matchEvents = eventFixture ? normalizeTimelineMatchEvents(eventFixture.events).slice().sort((a, b) => Number(b.minute ?? 0) - Number(a.minute ?? 0)) : []
   const threads = data?.threads || []
@@ -1880,9 +1865,9 @@ export function MatchRoomsDirectory() {
               <Trophy className="h-7 w-7 text-primary" />
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-semibold leading-5">Premier League</p>
-              <h1 className="whitespace-nowrap font-display text-[30px] font-black leading-none tracking-tight">MATCH HUB</h1>
-              <p className="mt-0.5 text-sm text-muted-foreground">รวมทุกแมตช์ เหตุการณ์สำคัญ และกระทู้ยอดฮิต</p>
+              <p className="text-sm font-semibold leading-5 text-primary">Premier League · Match Hub</p>
+              <h1 className="whitespace-nowrap font-display text-[28px] font-black leading-none tracking-tight">ห้องคุยแมตช์</h1>
+              <p className="mt-1 text-sm text-muted-foreground">เลือกแมตช์ แล้วเข้าไปเชียร์ คุยสด และโหวตกับแฟนบอลคนอื่น</p>
             </div>
           </div>
           <div className="relative">
@@ -1890,7 +1875,7 @@ export function MatchRoomsDirectory() {
             <Input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="ค้นหาทีม, ห้อง, ผู้ใช้..."
+              placeholder="ค้นหาทีม เช่น Arsenal, Chelsea..."
               className="h-11 rounded-xl border-border bg-input-background pl-11"
             />
           </div>
@@ -1907,7 +1892,7 @@ export function MatchRoomsDirectory() {
               {notifications?.total ? <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-primary" /> : null}
             </Button>
             <Button asChild className="h-11 rounded-full px-5">
-              <Link href="/community/messages">Messages</Link>
+              <Link href="/community/messages">ข้อความ</Link>
             </Button>
           </div>
         </header>
@@ -1965,43 +1950,36 @@ export function MatchRoomsDirectory() {
                 </div>
               </div>
             ) : (
-              <>
-              <section className="space-y-2.5">
+              <div className="space-y-5">
                 {liveFixtures.length ? (
-                  <>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-lg font-bold">แมตช์ถ่ายทอดสด</h2>
-                      <Badge className="rounded-full bg-red-500 px-2 py-0.5 text-[11px] text-white hover:bg-red-500">LIVE</Badge>
-                    </div>
-                    <div className="flex gap-3 overflow-x-auto pb-1">
-                      {liveFixtures.slice(0, 4).map((fixture) => (
-                        <PremierMatchCard
-                          key={fixture.id}
-                          fixture={fixture}
-                          stats={data?.roomStats?.[fixture.id]}
-                          onToggleFollow={handleToggleFollow}
-                          followingBusy={followingBusyId === fixture.id}
-                        />
-                      ))}
-                    </div>
-                  </>
-                ) : (
-                  <LiveEmptyBanner />
-                )}
-              </section>
-
-              <section className="grid items-start gap-3 lg:grid-cols-[minmax(220px,0.72fr)_minmax(380px,1.12fr)_minmax(280px,0.9fr)]">
-                <UpcomingMatchesPanel fixtures={upcomingFixtures.slice(0, 3)} stats={data?.roomStats} onToggleFollow={handleToggleFollow} followingBusyId={followingBusyId} />
-                <MatchEventsPanel fixture={eventFixture} events={matchEvents} />
-                <ThreadsDiscoveryPanel fixture={eventFixture} threads={selectedThreads} />
-              </section>
-              </>
+                  <MatchDaySection title="กำลังแข่งตอนนี้" count={liveFixtures.length} tone="live">
+                    {liveFixtures.map((fixture) => (
+                      <MatchDayCard key={fixture.id} fixture={fixture} stats={data?.roomStats?.[fixture.id]} onToggleFollow={handleToggleFollow} followingBusy={followingBusyId === fixture.id} nowMs={nowMs} />
+                    ))}
+                  </MatchDaySection>
+                ) : null}
+                {upcomingFixtures.length ? (
+                  <MatchDaySection title="กำลังจะเริ่ม" count={upcomingFixtures.length}>
+                    {upcomingFixtures.map((fixture) => (
+                      <MatchDayCard key={fixture.id} fixture={fixture} stats={data?.roomStats?.[fixture.id]} onToggleFollow={handleToggleFollow} followingBusy={followingBusyId === fixture.id} nowMs={nowMs} />
+                    ))}
+                  </MatchDaySection>
+                ) : null}
+                {finishedFixtures.length ? (
+                  <MatchDaySection title="จบแล้ว · คุยหลังเกม" count={finishedFixtures.length}>
+                    {finishedFixtures.map((fixture) => (
+                      <MatchDayCard key={fixture.id} fixture={fixture} stats={data?.roomStats?.[fixture.id]} onToggleFollow={handleToggleFollow} followingBusy={followingBusyId === fixture.id} nowMs={nowMs} />
+                    ))}
+                  </MatchDaySection>
+                ) : null}
+                {selectedThreads.length ? <ThreadsDiscoveryPanel fixture={eventFixture} threads={selectedThreads} /> : null}
+              </div>
             )
           ) : null}
         </main>
 
         <aside className="space-y-3 xl:col-start-2 xl:row-start-2 xl:sticky xl:top-3">
-          <RightRailSection title="ติดตามของคุณ">
+          <RightRailSection title="ทีมโปรดของคุณ">
             {favoriteTeamItems.length ? favoriteTeamItems.slice(0, 5).map((team) => (
               <div key={team.name} className="flex items-center justify-between gap-3">
                 <div className="flex min-w-0 items-center gap-3">
@@ -2010,35 +1988,37 @@ export function MatchRoomsDirectory() {
                 </div>
                 <span className="h-2 w-2 rounded-full bg-primary" />
               </div>
-            )) : <CompactEmptyState message="ยังไม่มีทีมโปรด" description="ติดตามทีมโปรดเพื่อไม่พลาดทุกความเคลื่อนไหว" />}
+            )) : <CompactEmptyState message="ยังไม่ได้เลือกทีมโปรด" description="เลือกทีมโปรดที่หน้าแรก แล้วแมตช์ของทีมจะขึ้นก่อนเสมอ" />}
           </RightRailSection>
 
-          <RightRailSection title="ห้องที่คุณเข้าเป็นประจำ">
-            {followedFixtures.length ? followedFixtures.slice(0, 5).map((fixture) => {
+          {followedFixtures.length ? (
+          <RightRailSection title="ห้องที่คุณติดตาม / เข้าล่าสุด">
+            {followedFixtures.slice(0, 5).map((fixture) => {
               const stats = data?.roomStats?.[fixture.id]
               return (
                 <Link key={fixture.id} href={`/community/matches/${fixture.id}`} className="flex items-center gap-3 rounded-xl p-1 transition hover:bg-accent-soft">
                   <TeamLogo src={fixture.homeLogo} name={fixture.homeTeam} size="sm" />
                   <div className="min-w-0">
                     <p className="truncate text-sm">{getMatchTitle(fixture)}</p>
-                    <p className="text-xs text-muted-foreground">{stats?.newRoomMessageCount || stats?.discussions || 0} messages</p>
+                    <p className="text-xs text-muted-foreground">{stats?.newRoomMessageCount || stats?.discussions || 0} ข้อความ</p>
                   </div>
                 </Link>
               )
-            }) : <CompactEmptyState message="ยังไม่มีห้องที่ติดตามหรือเคยเข้า" />}
+            })}
           </RightRailSection>
+          ) : null}
 
-          <RightRailSection title="สถิติคอมมูนิตี้วันนี้">
+          <RightRailSection title="ภาพรวมคอมมูนิตี้">
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-2">
               {[
-                ["Rooms", communityTotals.rooms],
-                ["Followers", communityTotals.followers],
-                ["Messages", communityTotals.messages],
-                ["Polls", communityTotals.polls],
+                ["ห้องแมตช์", communityTotals.rooms],
+                ["คนติดตาม", communityTotals.followers],
+                ["ข้อความ", communityTotals.messages],
+                ["โพล", communityTotals.polls],
               ].map(([label, value]) => (
                 <div key={String(label)} className="rounded-lg border border-border bg-surface-2 px-2.5 py-3 text-center">
                   <p className="text-base font-black text-primary">{value}</p>
-                  <p className="mt-1 text-[10px] leading-none text-muted-foreground">{label}</p>
+                  <p className="mt-1 text-[11px] leading-none text-muted-foreground">{label}</p>
                 </div>
               ))}
             </div>
