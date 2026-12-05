@@ -53,11 +53,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         story.status = "published"
         story.image = imageSource
         story.video = videoSource
-        const now = Date.now()
-        const currentExpiresAt = story.expiresAt ? new Date(story.expiresAt).getTime() : 0
-        if (!currentExpiresAt || currentExpiresAt <= now) {
-          story.expiresAt = new Date(now + 24 * 60 * 60 * 1000)
-        }
+        // Approval never extends a story: it still expires 24 hours after it was posted.
+        story.expiresAt = new Date(new Date(story.createdAt || Date.now()).getTime() + 24 * 60 * 60 * 1000)
       }
       else if (action === "delete") {
         await story.deleteOne()

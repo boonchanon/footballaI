@@ -35,12 +35,15 @@ export async function GET(request: NextRequest) {
     await connectDatabase()
     const viewer = await getAuthUser(request)
     const now = new Date()
+    // Stories live 24 hours from posting. A story still waiting for review is shown to its
+    // owner only inside that window, so stale pending ones stop showing up forever.
+    const storyWindowStart = new Date(now.getTime() - 24 * 60 * 60 * 1000)
 
     const storyFilter = viewer
       ? {
           $or: [
             { status: "published", expiresAt: { $gt: now }, "moderation.status": { $in: ["approved", null] } },
-            { author: viewer._id, status: "hidden", "moderation.status": "pending_review" },
+            { author: viewer._id, status: "hidden", "moderation.status": "pending_review", createdAt: { $gt: storyWindowStart } },
           ],
         }
       : { status: "published", expiresAt: { $gt: now }, "moderation.status": { $in: ["approved", null] } }
