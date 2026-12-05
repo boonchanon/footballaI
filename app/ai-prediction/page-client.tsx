@@ -338,6 +338,20 @@ export default function AIPredictionPageClient() {
   const [revealLoadingId, setRevealLoadingId] = useState<string | null>(null)
   const [revealError, setRevealError] = useState<string | null>(null)
   const weekStripRef = useRef<HTMLDivElement | null>(null)
+  const matchListRef = useRef<HTMLDivElement | null>(null)
+  const matchDetailRef = useRef<HTMLDivElement | null>(null)
+
+  // Below xl the prediction panel sits under the match list, so bring it into view after a tap.
+  const selectMatch = (fixtureId: string) => {
+    setSelectedMatchId(fixtureId)
+    if (typeof window !== "undefined" && window.matchMedia("(max-width: 1279px)").matches) {
+      requestAnimationFrame(() => matchDetailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }))
+    }
+  }
+
+  const backToMatchList = () => {
+    matchListRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+  }
 
   const fixtures = fixturesData?.data ?? []
 
@@ -529,19 +543,19 @@ export default function AIPredictionPageClient() {
       <Navigation />
 
       <section className="border-b border-border dark:border-white/8">
-        <div className="container mx-auto px-4 py-12 md:py-16">
-          <Badge className="mb-5 border-primary/30 bg-primary/10 text-primary hover:bg-primary/10">
+        <div className="container mx-auto px-4 py-8 md:py-16">
+          <Badge className="mb-4 md:mb-5 border-primary/30 bg-primary/10 text-primary hover:bg-primary/10">
             <BrainCircuit className="mr-2 h-3.5 w-3.5" />
             Premier League AI Prediction
           </Badge>
 
-          <div className="grid gap-8 lg:grid-cols-[1.2fr_0.8fr] lg:items-end">
+          <div className="grid gap-6 md:gap-8 lg:grid-cols-[1.2fr_0.8fr] lg:items-end">
             <div>
-              <h1 className="font-ai-display text-4xl leading-tight text-foreground dark:text-white md:text-6xl">
+              <h1 className="font-ai-display text-[2rem] leading-tight text-foreground dark:text-white sm:text-4xl md:text-6xl">
                 ทายผลพรีเมียร์ลีก
                 <span className="block text-primary">ทุกคู่ถูกล็อกด้วยเหรียญ</span>
               </h1>
-              <p className="mt-5 max-w-3xl text-base leading-8 text-muted-foreground dark:text-slate-300 md:text-lg">
+              <p className="mt-4 max-w-3xl text-sm leading-7 text-muted-foreground dark:text-slate-300 sm:text-base sm:leading-8 md:mt-5 md:text-lg">
                 เลือกสัปดาห์ เลือกคู่ แล้วใช้เหรียญปลดล็อกผลทำนายรายคู่ ระบบจะจำสิทธิ์ของคู่ที่เคยเปิดไว้ให้ดูซ้ำได้
               </p>
               {insights?.lastUpdate?.updatedAt ? (
@@ -557,7 +571,7 @@ export default function AIPredictionPageClient() {
                 <CardContent className="p-5">
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground dark:text-slate-400">Coin Wallet</p>
+                      <p className="text-xs font-semibold text-muted-foreground dark:text-slate-400">กระเป๋าเหรียญ</p>
                       <p className="mt-2 text-lg font-bold">เข้าสู่ระบบเพื่อดูเหรียญของคุณ</p>
                       <p className="mt-2 text-sm text-muted-foreground dark:text-slate-300">
                         ต้องเข้าสู่ระบบก่อนจึงจะดูเหรียญคงเหลือ ซื้อเหรียญ และปลดล็อกผลทำนายได้
@@ -582,7 +596,7 @@ export default function AIPredictionPageClient() {
               <CardContent className="p-5">
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground dark:text-slate-400">Coin Wallet</p>
+                    <p className="text-xs font-semibold text-muted-foreground dark:text-slate-400">กระเป๋าเหรียญ</p>
                     <p className="mt-2 font-ai-data text-4xl font-black text-primary">{hasDayPass ? "Full" : remainingCredits}</p>
                     <p className="mt-2 text-sm text-muted-foreground dark:text-slate-300">
                       {hasDayPass ? "คุณมีแพ็กปลดล็อกทั้งรายการ ดูได้ทุกคู่" : `เหรียญทั้งหมด ${totalCreditLimit} เหลือใช้ ${remainingCredits}`}
@@ -595,11 +609,11 @@ export default function AIPredictionPageClient() {
 
                 <div className="mt-5 grid gap-3 sm:grid-cols-2">
                   <div className="rounded-2xl border border-border dark:border-white/10 bg-surface-2 dark:bg-white/[0.03] p-4">
-                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground dark:text-slate-400">{hasDayPass ? "เข้าถึงได้" : "ปลดล็อกแล้ว"}</p>
+                    <p className="text-xs font-semibold text-muted-foreground dark:text-slate-400">{hasDayPass ? "เข้าถึงได้" : "ปลดล็อกแล้ว"}</p>
                     <p className="mt-2 font-ai-data text-2xl font-black">{accessibleMatchesCount}</p>
                   </div>
                   <div className="rounded-2xl border border-border dark:border-white/10 bg-surface-2 dark:bg-white/[0.03] p-4">
-                    <p className="text-xs uppercase tracking-[0.18em] text-muted-foreground dark:text-slate-400">ทั้งฤดูกาล</p>
+                    <p className="text-xs font-semibold text-muted-foreground dark:text-slate-400">ทั้งฤดูกาล</p>
                     <p className="mt-2 font-ai-data text-2xl font-black">{fixturesData?.totalMatches || fixtures.length}/380</p>
                     {(fixturesData?.totalMatches || fixtures.length) > 0 && (fixturesData?.totalMatches || fixtures.length) < 380 ? (
                       <p className="mt-1 text-xs leading-5 text-muted-foreground dark:text-slate-400">
@@ -642,11 +656,11 @@ export default function AIPredictionPageClient() {
           </Card>
         ) : (
           <div className="space-y-8">
-            <section className="rounded-[30px] border border-border dark:border-white/10 bg-surface dark:bg-[#091114] p-4 md:p-5">
+            <section className="rounded-[26px] border border-border dark:border-white/10 bg-surface dark:bg-[#091114] p-4 md:rounded-[30px] md:p-5">
               <div className="mb-4 flex items-center justify-between gap-4">
                 <div>
-                  <p className="text-sm text-muted-foreground dark:text-slate-300">เลือกสัปดาห์การแข่งขัน</p>
-                  <p className="mt-1 text-xs text-muted-foreground dark:text-slate-500">ทุกคู่ในหน้านี้ต้องใช้เหรียญปลดล็อกก่อนดูผลทำนาย</p>
+                  <p className="text-base font-semibold text-foreground dark:text-slate-200">เลือกสัปดาห์การแข่งขัน</p>
+                  <p className="mt-1 text-xs text-muted-foreground dark:text-slate-500">ทุกคู่ในหน้านี้ต้องใช้เหรียญปลดล็อกก่อนดูผลทำนาย<span className="sm:hidden"> · ปัดซ้าย-ขวาเพื่อดูสัปดาห์อื่น</span></p>
                   {insights?.season.total ? (
                     <p className="mt-3 inline-flex items-center gap-2 rounded-full border border-primary/25 bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
                       <Trophy className="h-3.5 w-3.5" />
@@ -654,7 +668,7 @@ export default function AIPredictionPageClient() {
                     </p>
                   ) : null}
                 </div>
-                <div className="flex gap-2">
+                <div className="hidden shrink-0 gap-2 sm:flex">
                   <Button type="button" variant="outline" size="icon" onClick={() => scrollWeekStrip("left")} className="rounded-full border-border dark:border-white/10 bg-surface-2 dark:bg-white/[0.03]">
                     <ChevronLeft className="h-4 w-4" />
                   </Button>
@@ -664,7 +678,7 @@ export default function AIPredictionPageClient() {
                 </div>
               </div>
 
-              <div ref={weekStripRef} className="grid auto-cols-[248px] grid-flow-col gap-3 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <div ref={weekStripRef} className="-mx-4 grid auto-cols-[188px] grid-flow-col gap-3 overflow-x-auto scroll-px-4 px-4 pb-2 snap-x snap-mandatory sm:mx-0 sm:auto-cols-[248px] sm:px-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 {weeks.map((item) => (
                   (() => {
                     const summary = getWeekSummary(item.matches)
@@ -681,7 +695,7 @@ export default function AIPredictionPageClient() {
                       setSelectedMatchId(item.matches[0]?.id || null)
                     }}
                     className={cn(
-                      "group relative overflow-hidden rounded-[24px] border px-4 py-4 text-left transition duration-200",
+                      "group relative snap-center overflow-hidden rounded-[22px] border px-4 py-3.5 text-left transition duration-200 sm:rounded-[24px] sm:py-4",
                       item.week === selectedWeek
                         ? "border-primary bg-primary text-primary-foreground shadow-[0_0_0_1px_rgba(184,255,0,0.14),0_16px_34px_rgba(184,255,0,0.08)]"
                         : "border-border dark:border-white/10 bg-surface-2 dark:bg-white/[0.03] text-foreground dark:text-slate-200 hover:-translate-y-0.5 hover:border-primary/40 hover:bg-muted dark:hover:bg-white/[0.06]",
@@ -689,8 +703,8 @@ export default function AIPredictionPageClient() {
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div>
-                        <p className="text-[10px] font-bold uppercase tracking-[0.22em] opacity-60">Matchweek</p>
-                        <p className="mt-1 text-3xl font-black leading-none">{String(item.week).padStart(2, "0")}</p>
+                        <p className="text-xs font-semibold opacity-70">สัปดาห์ที่</p>
+                        <p className="mt-1 text-2xl font-black leading-none sm:text-3xl">{String(item.week).padStart(2, "0")}</p>
                       </div>
                       <span className={cn(
                         "rounded-full border px-2.5 py-1 text-[11px] font-bold",
@@ -699,11 +713,11 @@ export default function AIPredictionPageClient() {
                         {summary.isComplete ? "จบแล้ว" : summary.live ? "กำลังแข่ง" : "กำลังจะถึง"}
                       </span>
                     </div>
-                    <div className="mt-4 flex items-center gap-2 text-xs opacity-75">
+                    <div className="mt-3 flex items-center gap-2 text-xs opacity-75 sm:mt-4">
                       <CalendarDays className="h-3.5 w-3.5" />
                       <span>{summary.dateLabel}</span>
                     </div>
-                    <div className="mt-4 flex items-center justify-between text-xs font-semibold opacity-80">
+                    <div className="mt-3 flex items-center justify-between text-xs font-semibold opacity-80 sm:mt-4">
                       <span>{summary.finished}/{item.matches.length} คู่จบแล้ว</span>
                       <span>{progress}%</span>
                     </div>
@@ -720,21 +734,21 @@ export default function AIPredictionPageClient() {
               </div>
             </section>
 
-            <div className="grid gap-8 xl:grid-cols-[0.95fr_1.05fr]">
-              <Card className="overflow-hidden border-border dark:border-white/10 bg-card dark:bg-[#0b1316] text-foreground dark:text-white">
+            <div className="grid gap-6 md:gap-8 xl:grid-cols-[0.95fr_1.05fr]">
+              <Card ref={matchListRef} className="scroll-mt-20 overflow-hidden border-border dark:border-white/10 bg-card dark:bg-[#0b1316] text-foreground dark:text-white">
                 <CardHeader className="border-b border-border dark:border-white/8 pb-5">
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <CardTitle className="text-2xl">{activeWeek ? `สัปดาห์ ${activeWeek.week}` : "รายการแข่งขัน"}</CardTitle>
-                      <p className="mt-1 text-sm text-muted-foreground dark:text-slate-400">เลือกแมตช์ทางซ้ายเพื่อดูผลทำนายของคู่นั้น</p>
+                      <CardTitle className="text-xl md:text-2xl">{activeWeek ? `สัปดาห์ ${activeWeek.week}` : "รายการแข่งขัน"}</CardTitle>
+                      <p className="mt-1 text-sm text-muted-foreground dark:text-slate-400"><span className="xl:hidden">แตะคู่แข่งขันเพื่อดูผลทำนาย</span><span className="hidden xl:inline">เลือกแมตช์ทางซ้ายเพื่อดูผลทำนายของคู่นั้น</span></p>
                     </div>
-                    <div className="rounded-full border border-border dark:border-white/10 bg-surface-2 dark:bg-white/5 px-3 py-1 text-sm text-muted-foreground dark:text-slate-300">
+                    <div className="shrink-0 whitespace-nowrap rounded-full border border-border dark:border-white/10 bg-surface-2 dark:bg-white/5 px-3 py-1 text-sm text-muted-foreground dark:text-slate-300">
                       {(activeWeek?.matches || []).length} คู่
                     </div>
                   </div>
                 </CardHeader>
 
-                <CardContent className="space-y-4 p-4 md:p-5">
+                <CardContent className="space-y-3 p-3 sm:p-4 md:space-y-4 md:p-5">
                   {(activeWeek?.matches || []).map((fixture) => {
                     const selected = selectedFixture?.id === fixture.id
                     const isUnlocked = hasDayPass || unlockedFixtureIds.includes(fixture.id) || Boolean(revealedPredictions[fixture.id])
@@ -744,9 +758,9 @@ export default function AIPredictionPageClient() {
                       <button
                         key={fixture.id}
                         type="button"
-                        onClick={() => setSelectedMatchId(fixture.id)}
+                        onClick={() => selectMatch(fixture.id)}
                         className={cn(
-                          "w-full rounded-[28px] border p-4 text-left transition",
+                          "w-full rounded-[22px] border p-3.5 text-left transition sm:rounded-[28px] sm:p-4",
                           selected
                             ? "border-primary bg-primary/10 ring-1 ring-primary/40 dark:bg-[linear-gradient(135deg,rgba(184,255,0,0.14),rgba(24,32,16,0.92))]"
                             : "border-border dark:border-white/10 bg-surface-2 dark:bg-white/[0.03] hover:border-primary/35 hover:bg-muted dark:hover:bg-white/[0.05]",
@@ -754,7 +768,7 @@ export default function AIPredictionPageClient() {
                       >
                         <div className="flex items-start justify-between gap-3">
                           <div className="min-w-0 flex-1">
-                            <div className="mb-3 flex items-center gap-2">
+                            <div className="mb-3 flex flex-wrap items-center gap-2">
                               <span className={cn("inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold", getStatusTone(fixture))}>
                                 {getStatusLabel(fixture)}
                               </span>
@@ -780,16 +794,27 @@ export default function AIPredictionPageClient() {
                               </span>
                             </div>
 
-                            <div className="grid grid-cols-[auto_1fr_auto_1fr] items-center gap-3">
+                            <div className="space-y-2 md:hidden">
+                              {([["home", fixture.teams.home, fixture.goals.home], ["away", fixture.teams.away, fixture.goals.away]] as const).map(([side, team, goals]) => (
+                                <div key={side} className="flex items-center gap-3">
+                                  <TeamLogo key={team.logo || team.name} team={team} className="h-9 w-9 shrink-0 p-1 text-[10px]" />
+                                  <p className="min-w-0 flex-1 truncate font-football text-[15px] font-semibold text-foreground dark:text-white">{getDisplayTeamName(team.nameEn || team.name)}</p>
+                                  <span className="shrink-0 text-[11px] font-semibold text-muted-foreground dark:text-slate-400">{side === "home" ? "เหย้า" : "เยือน"}</span>
+                                  {goals != null ? <span className="w-6 shrink-0 text-right font-ai-data text-lg font-black tabular-nums text-foreground dark:text-white">{goals}</span> : null}
+                                </div>
+                              ))}
+                            </div>
+
+                            <div className="hidden grid-cols-[auto_1fr_auto_1fr] items-center gap-3 md:grid">
                               <TeamLogo key={fixture.teams.home.logo || fixture.teams.home.name} team={fixture.teams.home} className="h-11 w-11 p-1.5 text-xs" />
                               <div className="min-w-0">
                                 <p className="truncate font-football text-base font-semibold text-foreground dark:text-white">{getDisplayTeamName(fixture.teams.home.nameEn || fixture.teams.home.name)}</p>
-                                {fixture.goals.home != null ? <p className="text-xs text-muted-foreground dark:text-slate-400">Score {fixture.goals.home}</p> : null}
+                                {fixture.goals.home != null ? <p className="text-xs text-muted-foreground dark:text-slate-400">{fixture.goals.home} ประตู</p> : null}
                               </div>
                               <div className="text-center font-football text-sm font-black text-primary">VS</div>
                               <div className="min-w-0 text-right">
                                 <p className="truncate font-football text-base font-semibold text-foreground dark:text-white">{getDisplayTeamName(fixture.teams.away.nameEn || fixture.teams.away.name)}</p>
-                                {fixture.goals.away != null ? <p className="text-xs text-muted-foreground dark:text-slate-400">Score {fixture.goals.away}</p> : null}
+                                {fixture.goals.away != null ? <p className="text-xs text-muted-foreground dark:text-slate-400">{fixture.goals.away} ประตู</p> : null}
                               </div>
                             </div>
 
@@ -821,41 +846,49 @@ export default function AIPredictionPageClient() {
                 </CardContent>
               </Card>
 
-              <div className="space-y-6">
+              <div ref={matchDetailRef} className="scroll-mt-20 space-y-6">
                 {selectedFixture ? (
                   <>
+                    <button
+                      type="button"
+                      onClick={backToMatchList}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-border bg-surface-2 px-3 py-1.5 text-sm font-semibold text-muted-foreground transition hover:text-foreground xl:hidden dark:border-white/10 dark:bg-white/5 dark:text-slate-300"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                      กลับไปเลือกคู่อื่น
+                    </button>
                     <Card className="overflow-hidden border-primary/20 bg-card dark:bg-[linear-gradient(135deg,rgba(184,255,0,0.10),rgba(255,255,255,0.03))] text-foreground dark:text-white">
-                      <CardContent className="p-6 md:p-7">
+                      <CardContent className="p-5 md:p-7">
                         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                           <Badge className="border-primary/30 bg-primary/10 text-primary hover:bg-primary/10">
                             <Sparkles className="mr-2 h-3.5 w-3.5" />
-                            Match Preview
+                            ข้อมูลแมตช์
                           </Badge>
                           <span className={cn("inline-flex rounded-full border px-3 py-1 text-xs font-semibold", getStatusTone(selectedFixture))}>
                             {getStatusLabel(selectedFixture)}
                           </span>
                         </div>
 
-                        <div className="grid gap-5 lg:grid-cols-[1fr_auto_1fr] lg:items-center">
+                        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 md:gap-5">
                           <div className="text-center">
-                            <TeamLogo key={selectedFixture.teams.home.logo || selectedFixture.teams.home.name} team={selectedFixture.teams.home} className="mx-auto h-16 w-16 p-2 text-base" />
-                            <p className="mt-3 font-football text-2xl font-black">{getDisplayTeamName(selectedFixture.teams.home.nameEn || selectedFixture.teams.home.name)}</p>
+                            <TeamLogo key={selectedFixture.teams.home.logo || selectedFixture.teams.home.name} team={selectedFixture.teams.home} className="mx-auto h-12 w-12 p-1.5 text-sm md:h-16 md:w-16 md:p-2 md:text-base" />
+                            <p className="mt-2 font-football text-base font-black leading-tight md:mt-3 md:text-2xl">{getDisplayTeamName(selectedFixture.teams.home.nameEn || selectedFixture.teams.home.name)}</p>
                           </div>
                           <div className="text-center">
-                            <p className="font-score text-5xl font-bold text-primary">VS</p>
+                            <p className="font-score text-3xl font-bold text-primary md:text-5xl">VS</p>
                             {selectedFixture.goals.home != null && selectedFixture.goals.away != null ? (
-                              <p className="mt-3 text-lg font-semibold tabular-nums text-foreground dark:text-white">
+                              <p className="mt-2 whitespace-nowrap text-sm font-semibold tabular-nums text-foreground dark:text-white md:mt-3 md:text-lg">
                                 {selectedFixture.status.isFinished ? "จบ" : selectedFixture.status.isLive ? "สกอร์สด" : "สกอร์"} {selectedFixture.goals.home}-{selectedFixture.goals.away}
                               </p>
                             ) : null}
                           </div>
                           <div className="text-center">
-                            <TeamLogo key={selectedFixture.teams.away.logo || selectedFixture.teams.away.name} team={selectedFixture.teams.away} className="mx-auto h-16 w-16 p-2 text-base" />
-                            <p className="mt-3 font-football text-2xl font-black">{getDisplayTeamName(selectedFixture.teams.away.nameEn || selectedFixture.teams.away.name)}</p>
+                            <TeamLogo key={selectedFixture.teams.away.logo || selectedFixture.teams.away.name} team={selectedFixture.teams.away} className="mx-auto h-12 w-12 p-1.5 text-sm md:h-16 md:w-16 md:p-2 md:text-base" />
+                            <p className="mt-2 font-football text-base font-black leading-tight md:mt-3 md:text-2xl">{getDisplayTeamName(selectedFixture.teams.away.nameEn || selectedFixture.teams.away.name)}</p>
                           </div>
                         </div>
 
-                        <div className="mt-6 flex flex-wrap gap-3 text-sm text-muted-foreground dark:text-slate-300">
+                        <div className="mt-5 flex flex-wrap justify-center gap-2 text-sm text-muted-foreground dark:text-slate-300 md:mt-6 md:justify-start md:gap-3">
                           <span className="inline-flex items-center gap-2 rounded-full border border-border dark:border-white/10 bg-surface-2 dark:bg-white/5 px-3 py-2">
                             <CalendarDays className="h-4 w-4 text-primary" />
                             {formatThaiDate(selectedFixture.date)}
@@ -870,16 +903,21 @@ export default function AIPredictionPageClient() {
 
                     <Card className="border-border dark:border-white/10 bg-card dark:bg-[#0b1316] text-foreground dark:text-white">
                       <CardHeader className="border-b border-border dark:border-white/8 pb-5">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <CardTitle className="text-2xl">ผลทำนาย</CardTitle>
+                        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+                          <div className="flex items-center justify-between gap-3">
+                            <CardTitle className="text-xl md:text-2xl">ผลทำนาย</CardTitle>
+                            <Badge className="border-primary/20 bg-primary/10 text-primary hover:bg-primary/10 sm:hidden">
+                              {selectedUnlocked ? "เปิดดูได้แล้ว" : "ยังล็อกอยู่"}
+                            </Badge>
+                          </div>
                           <div className="flex gap-3">
-                            <Badge className="border-primary/20 bg-primary/10 text-primary hover:bg-primary/10">
+                            <Badge className="hidden border-primary/20 bg-primary/10 text-primary hover:bg-primary/10 sm:inline-flex">
                               {selectedUnlocked ? "เปิดดูได้แล้ว" : "ยังล็อกอยู่"}
                             </Badge>
                             <Button
                               onClick={() => void handleReveal(selectedFixture)}
                               disabled={revealLoadingId === selectedFixture.id}
-                              className="rounded-full px-5"
+                              className="h-11 w-full rounded-full px-5 sm:h-10 sm:w-auto"
                             >
                               {revealLoadingId === selectedFixture.id ? (
                                 <>
@@ -899,7 +937,7 @@ export default function AIPredictionPageClient() {
                         </div>
                       </CardHeader>
 
-                      <CardContent className="space-y-5 p-6">
+                      <CardContent className="space-y-5 p-4 sm:p-6">
                         {revealError ? (
                           <div className="rounded-[24px] border border-rose-500/30 bg-rose-500/10 p-4 text-rose-700 dark:text-rose-100">
                             <p className="font-semibold">ปลดล็อกคู่นี้ไม่สำเร็จ</p>
@@ -921,7 +959,7 @@ export default function AIPredictionPageClient() {
                           <>
                             <div className="rounded-[28px] border border-primary/20 bg-primary/8 p-5">
                               <p className="text-sm text-muted-foreground dark:text-slate-300">คำตอบหลัก</p>
-                              <p className="mt-2 font-ai-data text-3xl font-black text-foreground dark:text-white">Predicted score: {selectedPrediction.ensemblePredictedScore}</p>
+                              <p className="mt-2 font-ai-data text-2xl font-black text-foreground dark:text-white sm:text-3xl">สกอร์ที่คาด: {selectedPrediction.ensemblePredictedScore}</p>
                               <p className="mt-2 text-base text-primary">ผลทำนาย: {selectedPrediction.predictedResult}</p>
                             </div>
 
@@ -936,34 +974,34 @@ export default function AIPredictionPageClient() {
                               </div>
                             ) : null}
 
-                            <div className="grid gap-4 md:grid-cols-3">
-                              <div className="rounded-[24px] border border-border dark:border-white/10 bg-surface-2 dark:bg-white/[0.03] p-4">
-                                <div className="mb-3 inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                            <div className="grid grid-cols-3 gap-2 sm:gap-4">
+                              <div className="rounded-[18px] border border-border dark:border-white/10 bg-surface-2 dark:bg-white/[0.03] p-3 sm:rounded-[24px] sm:p-4">
+                                <div className="mb-2 inline-flex h-8 w-8 items-center justify-center rounded-xl bg-primary/10 text-primary sm:mb-3 sm:h-11 sm:w-11 sm:rounded-2xl">
                                   <ShieldCheck className="h-5 w-5" />
                                 </div>
-                                <p className="text-sm text-muted-foreground dark:text-slate-400">ความมั่นใจ</p>
-                                <p className={cn("mt-2 font-ai-data text-2xl font-black", getConfidenceTone(selectedPrediction.confidence))}>
+                                <p className="text-xs text-muted-foreground dark:text-slate-400 sm:text-sm">ความมั่นใจ</p>
+                                <p className={cn("mt-2 font-ai-data text-lg font-black sm:text-2xl", getConfidenceTone(selectedPrediction.confidence))}>
                                   {formatPercent(selectedPrediction.confidence)}
                                 </p>
                               </div>
-                              <div className="rounded-[24px] border border-border dark:border-white/10 bg-surface-2 dark:bg-white/[0.03] p-4">
-                                <div className="mb-3 inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                              <div className="rounded-[18px] border border-border dark:border-white/10 bg-surface-2 dark:bg-white/[0.03] p-3 sm:rounded-[24px] sm:p-4">
+                                <div className="mb-2 inline-flex h-8 w-8 items-center justify-center rounded-xl bg-primary/10 text-primary sm:mb-3 sm:h-11 sm:w-11 sm:rounded-2xl">
                                   <Trophy className="h-5 w-5" />
                                 </div>
-                                <p className="text-sm text-muted-foreground dark:text-slate-400">ผลทำนาย</p>
-                                <p className="mt-2 font-ai-data text-2xl font-black text-foreground dark:text-white">{selectedPrediction.predictedResult}</p>
+                                <p className="text-xs text-muted-foreground dark:text-slate-400 sm:text-sm">ผลทำนาย</p>
+                                <p className="mt-2 font-ai-data text-lg font-black sm:text-2xl text-foreground dark:text-white">{selectedPrediction.predictedResult}</p>
                               </div>
-                              <div className="rounded-[24px] border border-border dark:border-white/10 bg-surface-2 dark:bg-white/[0.03] p-4">
-                                <div className="mb-3 inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                              <div className="rounded-[18px] border border-border dark:border-white/10 bg-surface-2 dark:bg-white/[0.03] p-3 sm:rounded-[24px] sm:p-4">
+                                <div className="mb-2 inline-flex h-8 w-8 items-center justify-center rounded-xl bg-primary/10 text-primary sm:mb-3 sm:h-11 sm:w-11 sm:rounded-2xl">
                                   <Target className="h-5 w-5" />
                                 </div>
-                                <p className="text-sm text-muted-foreground dark:text-slate-400">สกอร์หลัก</p>
-                                <p className="mt-2 font-ai-data text-2xl font-black text-foreground dark:text-white">{selectedPrediction.ensemblePredictedScore}</p>
+                                <p className="text-xs text-muted-foreground dark:text-slate-400 sm:text-sm">สกอร์หลัก</p>
+                                <p className="mt-2 font-ai-data text-lg font-black sm:text-2xl text-foreground dark:text-white">{selectedPrediction.ensemblePredictedScore}</p>
                               </div>
                             </div>
 
-                            <div className="rounded-[28px] border border-border dark:border-white/10 bg-surface-2 dark:bg-[#0e171a] p-5">
-                              <div className="grid grid-cols-3 gap-3 text-sm font-semibold">
+                            <div className="rounded-[22px] border border-border dark:border-white/10 bg-surface-2 dark:bg-[#0e171a] p-4 sm:rounded-[28px] sm:p-5">
+                              <div className="grid grid-cols-3 gap-2 text-xs font-semibold sm:gap-3 sm:text-sm">
                                 <div>
                                   <p className="text-muted-foreground dark:text-slate-300">{getDisplayTeamName(selectedFixture.teams.home.nameEn || selectedFixture.teams.home.name)}</p>
                                   <p className="mt-1 font-ai-data text-2xl font-black text-foreground dark:text-white">{formatPercent(selectedPrediction.homeWin)}</p>
@@ -992,7 +1030,7 @@ export default function AIPredictionPageClient() {
                             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                               {selectedUnlocked ? <BrainCircuit className="h-7 w-7" /> : <Lock className="h-7 w-7" />}
                             </div>
-                            <p className="mt-4 text-2xl font-semibold text-foreground dark:text-white">
+                            <p className="mt-4 text-xl font-semibold text-foreground dark:text-white sm:text-2xl">
                               {selectedUnlocked ? "กำลังเตรียมผลทำนายของคู่นี้" : "คู่นี้ยังถูกล็อกอยู่"}
                             </p>
                             <p className="mt-2 text-sm leading-7 text-muted-foreground dark:text-slate-400">
@@ -1010,7 +1048,7 @@ export default function AIPredictionPageClient() {
                     <CardContent className="flex min-h-[420px] flex-col items-center justify-center p-6 text-center">
                       <BrainCircuit className="h-12 w-12 text-primary" />
                       <p className="mt-4 text-2xl font-semibold">ยังไม่ได้เลือกแมตช์</p>
-                      <p className="mt-2 max-w-md text-sm leading-7 text-muted-foreground dark:text-slate-400">เลือกคู่ทางซ้ายก่อน แล้วค่อยใช้เหรียญปลดล็อกผลทำนาย</p>
+                      <p className="mt-2 max-w-md text-sm leading-7 text-muted-foreground dark:text-slate-400">เลือกคู่แข่งขันก่อน แล้วค่อยใช้เหรียญปลดล็อกผลทำนาย</p>
                     </CardContent>
                   </Card>
                 )}
