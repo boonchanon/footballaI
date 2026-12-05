@@ -1,6 +1,6 @@
 "use client"
 
-import { type ReactNode, useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
@@ -12,8 +12,11 @@ import {
   ChevronRight,
   Loader2,
   MapPin,
+  Play,
+  PlayCircle,
   RefreshCw,
   Shield,
+  Sparkles,
   Trophy,
 } from "lucide-react"
 
@@ -239,6 +242,32 @@ function getEventTeamSide(event: MatchEvent, match: MatchItem) {
   return "neutral"
 }
 
+// Maps a provider fixture to the shape this page renders; null when the date is unusable.
+function toMatchItem(fixture: any, now: Date): MatchItem | null {
+  const fixtureDate = new Date(fixture.date)
+  if (Number.isNaN(fixtureDate.getTime())) return null
+  return {
+    id: String(fixture.id ?? ""),
+    round: fixture.roundNumber || 1,
+    homeTeam: fixture.teams?.home?.name || "Home",
+    awayTeam: fixture.teams?.away?.name || "Away",
+    homeId: String(fixture.teams?.home?.id || ""),
+    awayId: String(fixture.teams?.away?.id || ""),
+    homeLogo: fixture.teams?.home?.logo || "",
+    awayLogo: fixture.teams?.away?.logo || "",
+    homeScore: fixture.goals?.home ?? null,
+    awayScore: fixture.goals?.away ?? null,
+    dateLabel: buildDateLabel(fixtureDate, now),
+    timeLabel: timeFormatter.format(fixtureDate),
+    isoDate: fixture.date,
+    dateKey: buildDateKey(fixtureDate),
+    status: fixture.status?.isLive ? "live" : fixture.status?.isFinished ? "finished" : "upcoming",
+    statusShort: String(fixture.status?.short || ""),
+    elapsed: Number.isFinite(Number(fixture.status?.elapsed)) ? Number(fixture.status.elapsed) : null,
+    venue: fixture.venue?.name || "สนามแข่งขัน",
+  } satisfies MatchItem
+}
+
 export default function MatchesContent() {
   const router = useRouter()
   const pathname = usePathname()
@@ -274,6 +303,11 @@ export default function MatchesContent() {
   const isLoading = liveLoading || upcomingLoading || finishedLoading
   const error = liveError || upcomingError || finishedError
   const mutateFixtures = () => Promise.all([mutateLive(), mutateUpcoming(), mutateFinished()])
+  // Whole season, so recent form and next match are not limited to the dates loaded above.
+  const { data: seasonData } = useSWR("/api/football/fixtures?type=all&limit=380", fetcher, {
+    revalidateOnFocus: false,
+    dedupingInterval: 300000,
+  })
   const { data: standingsData } = useSWR("/api/football/standings", fetcher, {
     revalidateOnFocus: false,
     dedupingInterval: 300000,
@@ -305,33 +339,21 @@ export default function MatchesContent() {
     ]
     const dedupedFixtures = Array.from(new Map(fixtureSources.map((fixture: any) => [String(fixture?.id ?? ""), fixture])).values())
 
-    return dedupedFixtures
-      .map((fixture: any) => {
-        const fixtureDate = new Date(fixture.date)
-        if (Number.isNaN(fixtureDate.getTime())) return null
-        return {
-          id: String(fixture.id ?? ""),
-          round: fixture.roundNumber || 1,
-          homeTeam: fixture.teams?.home?.name || "Home",
-          awayTeam: fixture.teams?.away?.name || "Away",
-          homeId: String(fixture.teams?.home?.id || ""),
-          awayId: String(fixture.teams?.away?.id || ""),
-          homeLogo: fixture.teams?.home?.logo || "",
-          awayLogo: fixture.teams?.away?.logo || "",
-          homeScore: fixture.goals?.home ?? null,
-          awayScore: fixture.goals?.away ?? null,
-          dateLabel: buildDateLabel(fixtureDate, now),
-          timeLabel: timeFormatter.format(fixtureDate),
-          isoDate: fixture.date,
-          dateKey: buildDateKey(fixtureDate),
-          status: fixture.status?.isLive ? "live" : fixture.status?.isFinished ? "finished" : "upcoming",
-          statusShort: String(fixture.status?.short || ""),
-          elapsed: Number.isFinite(Number(fixture.status?.elapsed)) ? Number(fixture.status.elapsed) : null,
-          venue: fixture.venue?.name || "สนามแข่งขัน",
-        } satisfies MatchItem
-      })
+    return dedupedFixtures.map((fixture: any) => toMatchItem(fixture, now))
       .filter(Boolean) as MatchItem[]
   }, [finishedData, liveData, streamSnapshot, upcomingData])
+
+  const seasonFixtures: MatchItem[] = useMemo(() => {
+    const now = new Date()
+    const byId = new Map<string, MatchItem>()
+    for (const fixture of Array.isArray(seasonData?.data) ? seasonData.data : []) {
+      const item = toMatchItem(fixture, now)
+      if (item) byId.set(item.id, item)
+    }
+    // The windowed/live data is fresher, so it overrides the season list.
+    for (const item of allFixtures) byId.set(item.id, item)
+    return Array.from(byId.values())
+  }, [allFixtures, seasonData])
 
   const liveMatches = useMemo(() => allFixtures.filter((match) => match.status === "live"), [allFixtures])
   const hasLiveMatches = liveMatches.length > 0
@@ -421,10 +443,6 @@ export default function MatchesContent() {
 
   const selectedMatch = selectedDateMatches.find((match) => match.id === selectedMatchId) || selectedDateMatches[0] || null
   const standings = standingsData?.data || []
-  const totalMatchesLoaded = allFixtures.length
-  const expectedMatches =
-    Number(liveData?.expectedMatches || upcomingData?.expectedMatches || finishedData?.expectedMatches || 380) || 380
-  const isCompleteSeason = Boolean(liveData?.isCompleteSeason || upcomingData?.isCompleteSeason || finishedData?.isCompleteSeason)
 
   const { data: eventsData, isLoading: eventsLoading } = useSWR(
     selectedMatch ? `/api/football/events/${selectedMatch.id}` : null,
@@ -597,22 +615,6 @@ export default function MatchesContent() {
           </section>
         ) : null}
 
-        {!isLoading ? (
-          <section
-            className={cn(
-              "mb-5 rounded-[18px] border p-4 text-sm",
-              isCompleteSeason ? "border-primary/25 bg-primary/10 text-foreground" : "border-amber-500/25 bg-amber-500/10 text-foreground",
-            )}
-          >
-            <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:flex sm:flex-wrap sm:gap-x-5">
-              <span>โหลดแล้ว {totalMatchesLoaded}/{expectedMatches} แมตช์</span>
-              <span>กำลังแข่งวันนี้ {liveCount}</span>
-              <span>ยังไม่แข่งวันนี้ {upcomingCount}</span>
-              <span>จบแล้ววันนี้ {finishedCount}</span>
-            </div>
-          </section>
-        ) : null}
-
         {isLoading ? (
           <section className="flex min-h-[560px] items-center justify-center rounded-[18px] border border-border bg-card">
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -631,11 +633,11 @@ export default function MatchesContent() {
 
               <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
                 {[
-                  ["all", "ทั้งหมด"],
-                  ["live", "สด"],
-                  ["upcoming", "ยังไม่แข่ง"],
-                  ["finished", "จบแล้ว"],
-                ].map(([key, label]) => (
+                  ["all", "ทั้งหมด", selectedDateMatches.length],
+                  ["live", "สด", liveCount],
+                  ["upcoming", "ยังไม่แข่ง", upcomingCount],
+                  ["finished", "จบแล้ว", finishedCount],
+                ].map(([key, label, count]) => (
                   <button
                     key={key}
                     type="button"
@@ -646,6 +648,7 @@ export default function MatchesContent() {
                     )}
                   >
                     {label}
+                    <span className="ml-1.5 tabular-nums opacity-70">{count}</span>
                   </button>
                 ))}
               </div>
@@ -691,14 +694,14 @@ export default function MatchesContent() {
                     {activeTab === "overview" ? (
                       <OverviewPanel
                         match={selectedMatch}
-                        allFixtures={allFixtures}
+                        allFixtures={seasonFixtures}
                         events={events}
                         eventsLoading={eventsLoading}
                       />
                     ) : null}
                     {activeTab === "events" ? <EventsPanel match={selectedMatch} events={events} /> : null}
                     {activeTab === "statistics" ? <StatisticsPanel match={selectedMatch} events={events} eventsLoading={eventsLoading} statistics={statistics} statisticsLoading={statisticsLoading} /> : null}
-                    {activeTab === "lineups" ? <LineupsPanel match={selectedMatch} lineups={lineups} loading={lineupsLoading} /> : null}
+                    {activeTab === "lineups" ? <LineupsPanel match={selectedMatch} lineups={lineups} events={events} loading={lineupsLoading} /> : null}
                     {activeTab === "standings" ? <StandingsPanel standings={standings} selectedMatch={selectedMatch} /> : null}
                   </div>
                 </>
@@ -775,53 +778,101 @@ function MatchRow({ match, active, onSelect }: { match: MatchItem; active: boole
 }
 
 function SelectedMatchHeader({ match, events }: { match: MatchItem; events: MatchEvent[] }) {
-  const scoringEvents = events.filter((event) => String(event.type || "").toLowerCase().includes("goal")).slice(0, 4)
+  const goals = events
+    .filter((event) => String(event.type || "").toLowerCase().includes("goal"))
+    .map((event) => ({ event, side: getEventTeamSide(event, match) }))
+  const homeGoals = goals.filter((item) => item.side === "home").map((item) => item.event)
+  const awayGoals = goals.filter((item) => item.side === "away").map((item) => item.event)
+  const upcoming = match.status === "upcoming"
+  const kickoff = new Date(match.isoDate)
+  const fullDate = Number.isNaN(kickoff.getTime())
+    ? match.dateLabel
+    : new Intl.DateTimeFormat("th-TH", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).format(kickoff)
 
   return (
-    <div className="relative overflow-hidden border-b border-border p-4 md:p-6">
-      <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_0%,hsl(var(--primary)/0.18),transparent_38%),linear-gradient(180deg,hsl(var(--muted)/0.36),transparent)]" />
-      <div className="relative z-10">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <Trophy className="h-4 w-4 text-primary" />
-            <span>Premier League {PREMIER_LEAGUE_DATA_SEASON.labelShort}</span>
-          </div>
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
-            <MapPin className="h-4 w-4" />
-            <span>{match.venue}</span>
-          </div>
+    <div className="relative overflow-hidden border-b border-border">
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_-20%,hsl(var(--primary)/0.22),transparent_60%)]" />
+      <div className="relative z-10 px-4 pb-4 pt-4 md:px-8 md:pb-6 md:pt-5">
+        <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5 font-semibold">
+            <Trophy className="h-3.5 w-3.5 text-primary" />
+            Premier League · นัดที่ {match.round}
+          </span>
+          <Badge className={cn("border-0 px-2.5 text-[11px]", buildMatchStatusTone(match.status, match.statusShort))}>
+            {match.status === "finished" ? "จบการแข่งขัน" : buildMatchStatusLabel(match.status, match.statusShort)}
+            {match.status === "live" && match.elapsed ? ` · ${match.elapsed}'` : ""}
+          </Badge>
         </div>
 
-        <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 sm:gap-5">
-          <div className="min-w-0 text-center lg:text-right">
-            <TeamLogo src={match.homeLogo} name={match.homeTeam} size="sm" className="mx-auto sm:h-12 sm:w-12 lg:ml-auto lg:mr-0" />
-            <h2 className="mt-2 truncate text-sm font-black sm:text-lg">{match.homeTeam}</h2>
+        <div className="mt-5 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-2 sm:gap-6">
+          <HeaderTeam name={match.homeTeam} logo={match.homeLogo} role="เหย้า" goals={homeGoals} align="end" />
+
+          <div className="flex min-w-[96px] flex-col items-center pt-2 text-center sm:min-w-[150px] sm:pt-4">
+            {upcoming ? (
+              <>
+                <div className="text-3xl font-black tabular-nums sm:text-5xl">{match.timeLabel}</div>
+                <p className="mt-1 text-xs text-muted-foreground sm:text-sm">{match.dateLabel}</p>
+              </>
+            ) : (
+              <>
+                <div className="flex items-center gap-2 text-4xl font-black tabular-nums sm:gap-3 sm:text-6xl">
+                  <span>{match.homeScore ?? 0}</span>
+                  <span className="text-2xl text-muted-foreground/60 sm:text-4xl">-</span>
+                  <span>{match.awayScore ?? 0}</span>
+                </div>
+                {match.status === "live" ? (
+                  <p className="mt-1 flex items-center gap-1.5 text-xs font-bold text-red-500 sm:text-sm">
+                    <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+                    กำลังแข่ง
+                  </p>
+                ) : (
+                  <p className="mt-1 text-xs text-muted-foreground sm:text-sm">{match.dateLabel}</p>
+                )}
+              </>
+            )}
           </div>
 
-          <div className="text-center">
-            <Badge className={cn("mb-1 border-0 text-[10px] sm:mb-2 sm:text-xs", buildMatchStatusTone(match.status, match.statusShort))}>{buildMatchStatusLabel(match.status, match.statusShort)}</Badge>
-            {match.status === "live" && match.elapsed ? <p className="text-sm font-semibold text-primary">{match.elapsed}'</p> : null}
-            <div className="mt-1 text-3xl font-black tracking-normal sm:text-4xl md:text-6xl">{formatScore(match)}</div>
-            <p className="mt-2 max-w-[132px] text-xs leading-5 text-muted-foreground sm:max-w-none sm:text-sm">{match.dateLabel} • {match.timeLabel}</p>
-          </div>
-
-          <div className="min-w-0 text-center lg:text-left">
-            <TeamLogo src={match.awayLogo} name={match.awayTeam} size="sm" className="mx-auto sm:h-12 sm:w-12 lg:ml-0 lg:mr-auto" />
-            <h2 className="mt-2 truncate text-sm font-black sm:text-lg">{match.awayTeam}</h2>
-          </div>
+          <HeaderTeam name={match.awayTeam} logo={match.awayLogo} role="เยือน" goals={awayGoals} align="start" />
         </div>
 
-        {scoringEvents.length > 0 ? (
-          <div className="mt-6 grid gap-2 text-sm text-muted-foreground md:grid-cols-2">
-            {scoringEvents.map((event, index) => (
-              <div key={`${event.player?.name}-${index}`} className="rounded-[12px] border border-border bg-card/70 px-4 py-3">
-                <span className="font-semibold text-foreground">{event.time?.elapsed ? `${event.time.elapsed}'` : "-"}</span>{" "}
-                {event.player?.name || "Goal"} {event.assist?.name ? <span>(Assist: {event.assist.name})</span> : null}
-              </div>
-            ))}
-          </div>
-        ) : null}
+        <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5 rounded-full border border-border bg-card/80 px-3 py-1.5">
+            <CalendarDays className="h-3.5 w-3.5" />
+            {fullDate} · {match.timeLabel} น.
+          </span>
+          <span className="flex min-w-0 items-center gap-1.5 rounded-full border border-border bg-card/80 px-3 py-1.5">
+            <MapPin className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">{match.venue}</span>
+          </span>
+        </div>
       </div>
+    </div>
+  )
+}
+
+function formatGoalNote(event: MatchEvent) {
+  const detail = String(event.detail || "").toLowerCase()
+  if (detail.includes("own")) return " (ทำเข้าประตูตัวเอง)"
+  if (detail.includes("pen")) return " (จุดโทษ)"
+  return ""
+}
+
+function HeaderTeam({ name, logo, role, goals, align }: { name: string; logo: string; role: string; goals: MatchEvent[]; align: "start" | "end" }) {
+  return (
+    <div className="flex min-w-0 flex-col items-center text-center">
+      <TeamLogo src={logo} name={name} size="lg" className="h-16 w-16 bg-card p-2.5 shadow-sm sm:h-20 sm:w-20" />
+      <h2 className="mt-2 line-clamp-2 text-sm font-black leading-tight sm:text-lg">{name}</h2>
+      <p className="mt-0.5 text-[11px] text-muted-foreground">{role}</p>
+      {goals.length > 0 ? (
+        <ul className={cn("mt-2 w-full space-y-0.5 text-[11px] leading-5 text-muted-foreground sm:text-xs", align === "end" ? "sm:text-right" : "sm:text-left")}>
+          {goals.map((event, index) => (
+            <li key={`${event.player?.name}-${index}`} className="truncate">
+              <span className="text-foreground">{event.player?.name || "ประตู"}</span>
+              {formatGoalNote(event)} {event.time?.elapsed ? `${event.time.elapsed}'` : ""}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   )
 }
@@ -840,110 +891,220 @@ function OverviewPanel({
   const eventStats = buildEventStatRows(match, events)
   const recentForms = buildRecentForms(match, allFixtures)
   const nextMatches = [
-    { team: match.homeTeam, logo: match.homeLogo, match: findNextMatchForTeam(match, allFixtures, match.homeId) },
-    { team: match.awayTeam, logo: match.awayLogo, match: findNextMatchForTeam(match, allFixtures, match.awayId) },
+    { teamId: match.homeId, team: match.homeTeam, logo: match.homeLogo, match: findNextMatchForTeam(match, allFixtures, match.homeId) },
+    { teamId: match.awayId, team: match.awayTeam, logo: match.awayLogo, match: findNextMatchForTeam(match, allFixtures, match.awayId) },
   ]
 
   return (
-    <div className="grid gap-3 xl:grid-cols-[0.9fr_1fr_1fr]">
-      <section className="rounded-[14px] border border-border bg-muted/35 p-4">
-        <h3 className="text-base font-black">ข้อมูลการแข่งขัน</h3>
-        <div className="mt-5 space-y-5 text-[13px]">
-          <InfoBlock icon={<Trophy className="h-4 w-4" />} label="การแข่งขัน" value="Premier League" />
-          <InfoBlock icon={<Shield className="h-4 w-4" />} label="ฤดูกาล" value={PREMIER_LEAGUE_DATA_SEASON.labelLong} />
-          <InfoBlock icon={<CalendarDays className="h-4 w-4" />} label="วันที่" value={match.dateLabel} />
-          <InfoBlock icon={<ClockIcon />} label="เวลาแข่งขัน" value={match.timeLabel} />
-          <InfoBlock icon={<MapPin className="h-4 w-4" />} label="สนาม" value={match.venue} />
-          <InfoBlock icon={<UserIcon />} label="ผู้ตัดสิน" value="ไม่มีข้อมูลจากผู้ให้บริการ" muted />
-        </div>
-      </section>
+    <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="min-w-0 space-y-3">
+        {match.status === "finished" ? <HighlightCard match={match} /> : null}
 
-      <section className="rounded-[14px] border border-border bg-muted/35 p-4">
-        <h3 className="text-base font-black">สถิติสำคัญ</h3>
-        <div className="mt-5 space-y-4">
-          {eventsLoading ? (
-            <div className="flex min-h-[190px] items-center justify-center rounded-[12px] border border-border bg-card">
-              <Loader2 className="h-5 w-5 animate-spin text-primary" />
+        <section className="rounded-[14px] border border-border bg-muted/35 p-4">
+          <h3 className="text-base font-black">เหตุการณ์สำคัญ</h3>
+          <div className="mt-4">
+            {eventsLoading ? (
+              <div className="flex min-h-[120px] items-center justify-center">
+                <Loader2 className="h-5 w-5 animate-spin text-primary" />
+              </div>
+            ) : events.length > 0 ? (
+              <KeyEventsTimeline match={match} events={events} />
+            ) : (
+              <p className="rounded-[12px] border border-dashed border-border bg-card/70 px-4 py-6 text-center text-sm text-muted-foreground">
+                {match.status === "upcoming" ? "ประตู ใบเหลือง-แดง และการเปลี่ยนตัวจะขึ้นที่นี่เมื่อเริ่มแข่ง" : "ยังไม่มีข้อมูลเหตุการณ์ของแมตช์นี้"}
+              </p>
+            )}
+          </div>
+          {eventStats.length > 0 ? (
+            <div className="mt-5 space-y-4 border-t border-border pt-4">
+              {eventStats.map((row) => (
+                <EventStatBar key={row.label} row={row} />
+              ))}
             </div>
-          ) : eventStats.length > 0 ? (
-            eventStats.map((row) => <EventStatBar key={row.label} row={row} />)
-          ) : (
-            <div className="flex min-h-[190px] flex-col items-center justify-center rounded-[12px] border border-dashed border-border bg-card/70 p-5 text-center">
-              <p className="text-sm font-semibold">ยังไม่มีสถิติสำคัญจากผู้ให้บริการ</p>
-              <p className="mt-2 text-sm text-muted-foreground">จะแสดงเฉพาะ goal, card และ substitution ที่ provider ส่งมาเท่านั้น</p>
-            </div>
-          )}
-        </div>
-      </section>
+          ) : null}
+        </section>
 
-      <section className="space-y-3">
-        <AiPredictionPendingCard match={match} />
-
-        <div className="rounded-[14px] border border-border bg-muted/35 p-4">
-          <h3 className="text-base font-black">ผลงาน 5 นัดล่าสุด</h3>
-          <div className="mt-5 space-y-4">
+        <section className="rounded-[14px] border border-border bg-muted/35 p-4">
+          <div className="flex items-baseline justify-between gap-3">
+            <h3 className="text-base font-black">ฟอร์ม 5 นัดล่าสุด</h3>
+            <span className="text-xs text-muted-foreground">เก่า → ล่าสุด</span>
+          </div>
+          <div className="mt-4 space-y-4">
             <FormRow team={match.homeTeam} logo={match.homeLogo} form={recentForms.home} />
+            <div className="border-t border-border" />
             <FormRow team={match.awayTeam} logo={match.awayLogo} form={recentForms.away} />
           </div>
-        </div>
+          <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-green-600" />ชนะ</span>
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-yellow-500" />เสมอ</span>
+            <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-red-600" />แพ้</span>
+          </div>
+        </section>
+      </div>
 
-        <div className="rounded-[14px] border border-border bg-muted/35 p-4">
+      <aside className="space-y-3">
+        <AiPredictionPendingCard match={match} />
+
+        <section className="rounded-[14px] border border-border bg-muted/35 p-4">
           <h3 className="text-base font-black">แมตช์ถัดไป</h3>
-          <div className="mt-4 space-y-3">
+          <div className="mt-3 divide-y divide-border">
             {nextMatches.map((item) => (
-              <NextMatchCard key={item.team} team={item.team} logo={item.logo} match={item.match} />
+              <NextMatchCard key={item.team} teamId={item.teamId} team={item.team} logo={item.logo} match={item.match} />
             ))}
           </div>
-        </div>
-      </section>
+        </section>
+      </aside>
     </div>
   )
 }
 
-function ClockIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 7v5l3 2" />
-    </svg>
-  )
-}
+type HighlightVideo = { videoId: string; title: string; channelName: string; publishedAt: string }
 
-function UserIcon() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2">
-      <circle cx="12" cy="8" r="4" />
-      <path d="M4 21a8 8 0 0 1 16 0" />
-    </svg>
-  )
-}
+// Official highlight clip, embedded from the rights holder's YouTube channel (never re-hosted).
+// The player only loads after a tap, so the page stays light and YouTube sets no cookies before then.
+function HighlightCard({ match }: { match: MatchItem }) {
+  const [playing, setPlaying] = useState(false)
+  const { data, isLoading } = useSWR<{ data: HighlightVideo | null }>(`/api/football/highlights/${match.id}`, fetcher, {
+    revalidateOnFocus: false,
+    dedupingInterval: 600000,
+  })
+  useEffect(() => setPlaying(false), [match.id])
+  const video = data?.data
+  const hoursSinceKickoff = (Date.now() - new Date(match.isoDate).getTime()) / 3600000
 
-function InfoBlock({ icon, label, value, muted = false }: { icon: ReactNode; label: string; value: string; muted?: boolean }) {
-  return (
-    <div className="grid grid-cols-[22px_1fr] gap-3">
-      <span className="mt-0.5 text-muted-foreground">{icon}</span>
-      <div>
-        <p className="text-muted-foreground">{label}</p>
-        <p className={cn("mt-1 font-semibold leading-6", muted ? "text-muted-foreground" : "text-foreground")}>{value}</p>
+  if (isLoading) {
+    return <div className="aspect-video w-full animate-pulse rounded-[14px] border border-border bg-muted/50" />
+  }
+
+  if (!video) {
+    // Clips appear a few hours after full time; older matches without one simply show nothing.
+    if (hoursSinceKickoff > 72) return null
+    return (
+      <div className="flex items-center gap-3 rounded-[14px] border border-dashed border-border bg-muted/35 px-4 py-3 text-sm text-muted-foreground">
+        <PlayCircle className="h-5 w-5 shrink-0 text-primary" />
+        ไฮไลต์จากช่องทางการจะขึ้นที่นี่หลังจบเกมไม่นาน
       </div>
-    </div>
+    )
+  }
+
+  return (
+    <section className="overflow-hidden rounded-[14px] border border-border bg-card">
+      <div className="relative aspect-video w-full bg-black">
+        {playing ? (
+          <iframe
+            src={`https://www.youtube-nocookie.com/embed/${video.videoId}?autoplay=1&rel=0&modestbranding=1`}
+            title={video.title}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            referrerPolicy="strict-origin-when-cross-origin"
+            allowFullScreen
+            className="absolute inset-0 h-full w-full"
+          />
+        ) : (
+          <button type="button" onClick={() => setPlaying(true)} className="group absolute inset-0 h-full w-full" aria-label={`เล่นไฮไลต์ ${match.homeTeam} vs ${match.awayTeam}`}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={`https://i.ytimg.com/vi/${video.videoId}/hqdefault.jpg`} alt="" className="h-full w-full object-cover opacity-90 transition group-hover:opacity-100" />
+            <span className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
+            <span className="absolute left-1/2 top-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-red-600 text-white shadow-lg transition group-hover:scale-110 sm:h-16 sm:w-16">
+              <Play className="ml-1 h-6 w-6 fill-current sm:h-7 sm:w-7" />
+            </span>
+            <span className="absolute bottom-3 left-4 right-4 text-left">
+              <span className="mb-1 inline-block rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-black uppercase tracking-wide text-white">ไฮไลต์</span>
+              <span className="block truncate text-sm font-bold text-white sm:text-base">
+                {match.homeTeam} {match.homeScore ?? 0}-{match.awayScore ?? 0} {match.awayTeam}
+              </span>
+            </span>
+          </button>
+        )}
+      </div>
+      <div className="flex items-center justify-between gap-3 px-4 py-2.5 text-xs text-muted-foreground">
+        <span className="min-w-0 truncate">คลิปจากช่อง {video.channelName} (ผู้ถือลิขสิทธิ์)</span>
+        <a href={`https://www.youtube.com/watch?v=${video.videoId}`} target="_blank" rel="noopener noreferrer" className="shrink-0 font-semibold text-primary hover:underline">
+          ดูบน YouTube
+        </a>
+      </div>
+    </section>
+  )
+}
+
+function EventIcon({ event }: { event: MatchEvent }) {
+  const type = String(event.type || "").toLowerCase()
+  const detail = String(event.detail || "").toLowerCase()
+  if (type.includes("goal")) return <span className="text-sm leading-none">⚽</span>
+  if (detail.includes("red") || (type.includes("card") && detail.includes("second")))
+    return <span className="inline-block h-3.5 w-2.5 rounded-[2px] bg-red-600" />
+  if (type.includes("card") || detail.includes("yellow")) return <span className="inline-block h-3.5 w-2.5 rounded-[2px] bg-yellow-400" />
+  if (type.includes("subst")) return <RefreshCw className="h-3.5 w-3.5 text-primary" />
+  return <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+}
+
+function describeEvent(event: MatchEvent) {
+  const type = String(event.type || "").toLowerCase()
+  const player = event.player?.name || ""
+  const assist = event.assist?.name || ""
+  if (type.includes("subst")) return { main: assist || player || "เปลี่ยนตัว", sub: assist && player ? `ออก: ${player}` : "" }
+  if (type.includes("goal")) return { main: `${player || "ประตู"}${formatGoalNote(event)}`, sub: assist ? `แอสซิสต์: ${assist}` : "" }
+  return { main: player || event.detail || "เหตุการณ์", sub: "" }
+}
+
+function KeyEventsTimeline({ match, events }: { match: MatchItem; events: MatchEvent[] }) {
+  const sorted = [...events].sort((left, right) => (left.time?.elapsed ?? 0) - (right.time?.elapsed ?? 0))
+  return (
+    <ol className="relative space-y-1.5 before:absolute before:inset-y-1 before:left-1/2 before:w-px before:-translate-x-1/2 before:bg-border">
+      {sorted.map((event, index) => {
+        const side = getEventTeamSide(event, match)
+        const { main, sub } = describeEvent(event)
+        const content = (
+          <div className={cn("flex min-w-0 items-center gap-2", side === "home" ? "flex-row-reverse text-right" : "text-left")}>
+            <span className="flex w-4 shrink-0 justify-center"><EventIcon event={event} /></span>
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-semibold">{main}</p>
+              {sub ? <p className="truncate text-[11px] text-muted-foreground">{sub}</p> : null}
+            </div>
+          </div>
+        )
+        return (
+          <li key={`${event.time?.elapsed}-${event.player?.name}-${index}`} className="relative grid grid-cols-[minmax(0,1fr)_44px_minmax(0,1fr)] items-center gap-2">
+            <div className="min-w-0">{side !== "away" ? content : null}</div>
+            <span className="z-10 mx-auto rounded-full border border-border bg-card px-2 py-0.5 text-[11px] font-bold tabular-nums">
+              {event.time?.elapsed != null ? `${event.time.elapsed}'` : "-"}
+            </span>
+            <div className="min-w-0">{side === "away" ? content : null}</div>
+          </li>
+        )
+      })}
+    </ol>
   )
 }
 
 function AiPredictionPendingCard({ match }: { match: MatchItem }) {
+  const finished = match.status === "finished"
   return (
-    <div className="rounded-[14px] border border-primary/25 bg-primary/10 p-4">
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <h3 className="text-base font-black">AI ทำนายผล</h3>
-          <p className="mt-1 text-xs text-muted-foreground">รอผลวิเคราะห์จากระบบ</p>
+    <Link
+      href={`/ai-prediction?match=${encodeURIComponent(match.id)}`}
+      className="group block rounded-[14px] border border-primary/25 bg-primary/10 p-4 transition hover:border-primary/50 hover:bg-primary/15"
+    >
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="flex items-center gap-2 text-base font-black">
+            <Sparkles className="h-4 w-4 text-primary" />
+            AI ทำนายผล
+          </h3>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {finished ? "ดูว่า AI ทายคู่นี้ไว้ถูกหรือไม่" : "ดูว่า AI คิดว่าใครจะชนะคู่นี้"}
+          </p>
         </div>
-        <Badge className="border-0 bg-primary/20 text-primary">Pending</Badge>
+        <ChevronRight className="mt-0.5 h-5 w-5 shrink-0 text-primary transition group-hover:translate-x-0.5" />
       </div>
-      <div className="mt-4 rounded-[12px] border border-border bg-card/70 p-3 text-sm leading-6 text-muted-foreground">
-        AI จะเติมผลทำนายสำหรับ {match.homeTeam} vs {match.awayTeam} เมื่อข้อมูลจาก provider และโมเดลพร้อมใช้งาน
+      <div className="mt-4 rounded-[12px] border border-border bg-card/70 p-3 text-sm leading-6">
+        <p className="font-semibold">
+          {match.homeTeam} vs {match.awayTeam}
+        </p>
+        <p className="mt-1 text-muted-foreground">โอกาสชนะ เสมอ แพ้ และสกอร์ที่ AI คาด</p>
       </div>
-    </div>
+      <span className="mt-3 flex h-10 w-full items-center justify-center rounded-[10px] bg-primary text-sm font-bold text-primary-foreground">
+        ดูผลทำนายของคู่นี้
+      </span>
+    </Link>
   )
 }
 
@@ -1026,14 +1187,42 @@ function getTeamResult(match: MatchItem, teamId: string) {
   return "D"
 }
 
+type FormEntry = {
+  id: string
+  result: "W" | "D" | "L"
+  score: string
+  opponent: string
+  opponentLogo: string
+  home: boolean
+  dateKey: string
+}
+
 function buildRecentForms(match: MatchItem, fixtures: MatchItem[]) {
-  const collect = (teamId: string) =>
+  const matchTime = new Date(match.isoDate).getTime()
+  const collect = (teamId: string): FormEntry[] =>
     fixtures
       .filter((fixture) => fixture.id !== match.id && fixture.status === "finished" && (fixture.homeId === teamId || fixture.awayId === teamId))
+      .filter((fixture) => new Date(fixture.isoDate).getTime() < matchTime)
       .sort((left, right) => new Date(right.isoDate).getTime() - new Date(left.isoDate).getTime())
-      .map((fixture) => getTeamResult(fixture, teamId))
-      .filter(Boolean)
-      .slice(0, 5) as Array<"W" | "D" | "L">
+      .slice(0, 5)
+      .reverse()
+      .flatMap((fixture) => {
+        const result = getTeamResult(fixture, teamId)
+        if (!result) return []
+        const home = fixture.homeId === teamId
+        return [
+          {
+            id: fixture.id,
+            result,
+            // Team's own goals first, so a green "2-0" always reads as a win.
+            score: home ? `${fixture.homeScore}-${fixture.awayScore}` : `${fixture.awayScore}-${fixture.homeScore}`,
+            opponent: home ? fixture.awayTeam : fixture.homeTeam,
+            opponentLogo: home ? fixture.awayLogo : fixture.homeLogo,
+            home,
+            dateKey: fixture.dateKey,
+          },
+        ]
+      })
 
   return {
     home: collect(match.homeId),
@@ -1041,30 +1230,37 @@ function buildRecentForms(match: MatchItem, fixtures: MatchItem[]) {
   }
 }
 
-function FormRow({ team, logo, form }: { team: string; logo: string; form: Array<"W" | "D" | "L"> }) {
+function FormRow({ team, logo, form }: { team: string; logo: string; form: FormEntry[] }) {
   return (
-    <div className="grid grid-cols-[52px_1fr] items-center gap-4">
-      <TeamLogo src={logo} name={team} size="md" />
-      <div className="min-w-0">
-        <p className="truncate font-bold">{team}</p>
-        {form.length > 0 ? (
-          <div className="mt-3 flex gap-2">
-            {form.map((item, index) => (
+    <div>
+      <div className="flex items-center gap-2.5">
+        <TeamLogo src={logo} name={team} size="sm" className="h-8 w-8 p-1.5" />
+        <p className="truncate text-sm font-bold">{team}</p>
+      </div>
+      {form.length > 0 ? (
+        <div className="mt-3 grid grid-cols-5 gap-1.5 sm:gap-2">
+          {form.map((item) => (
+            <Link
+              key={item.id}
+              href={`/matches?date=${item.dateKey}&match=${item.id}`}
+              title={`${item.home ? "เหย้า" : "เยือน"} พบ ${item.opponent} ${item.score}`}
+              className="flex flex-col items-center gap-1.5 rounded-[10px] border border-border bg-card px-1 py-2 transition hover:border-primary/40"
+            >
+              <TeamLogo src={item.opponentLogo} name={item.opponent} size="sm" className="h-7 w-7 border-0 bg-transparent p-0" />
               <span
-                key={`${team}-${item}-${index}`}
                 className={cn(
-                  "flex h-7 w-7 items-center justify-center rounded-[7px] text-xs font-black text-white",
-                  item === "W" ? "bg-green-600" : item === "D" ? "bg-yellow-500 text-slate-950" : "bg-red-600",
+                  "w-full max-w-[52px] rounded-[6px] py-0.5 text-center text-[11px] font-black tabular-nums text-white",
+                  item.result === "W" ? "bg-green-600" : item.result === "D" ? "bg-yellow-500 text-slate-950" : "bg-red-600",
                 )}
               >
-                {item}
+                {item.score}
               </span>
-            ))}
-          </div>
-        ) : (
-          <p className="mt-2 text-sm text-muted-foreground">ไม่มีข้อมูลฟอร์มล่าสุด</p>
-        )}
-      </div>
+            </Link>
+          ))}
+        </div>
+      ) : (
+        <p className="mt-2 text-sm text-muted-foreground">ยังไม่มีนัดที่แข่งจบในฤดูกาลนี้</p>
+      )}
     </div>
   )
 }
@@ -1075,43 +1271,44 @@ function findNextMatchForTeam(match: MatchItem, fixtures: MatchItem[], teamId: s
     fixtures
       .filter((fixture) => fixture.id !== match.id && fixture.status === "upcoming")
       .filter((fixture) => fixture.homeId === teamId || fixture.awayId === teamId)
-      .sort((left, right) => Math.abs(new Date(left.isoDate).getTime() - selectedTime) - Math.abs(new Date(right.isoDate).getTime() - selectedTime))[0] || null
+      .filter((fixture) => new Date(fixture.isoDate).getTime() > selectedTime)
+      .sort((left, right) => new Date(left.isoDate).getTime() - new Date(right.isoDate).getTime())[0] || null
   )
 }
 
-function NextMatchCard({ team, logo, match }: { team: string; logo: string; match: MatchItem | null }) {
+function NextMatchCard({ teamId, team, logo, match }: { teamId: string; team: string; logo: string; match: MatchItem | null }) {
   if (!match) {
     return (
-      <div className="rounded-[12px] border border-dashed border-border bg-card/70 p-3">
-        <div className="flex items-center gap-3">
-          <TeamLogo src={logo} name={team} size="sm" />
-          <div className="min-w-0">
-            <p className="truncate text-sm font-bold">{team}</p>
-            <p className="mt-1 text-xs text-muted-foreground">ยังไม่มีแมตช์ถัดไปจากข้อมูล provider</p>
-          </div>
+      <div className="flex items-center gap-3 py-3">
+        <TeamLogo src={logo} name={team} size="sm" className="h-8 w-8 p-1.5" />
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold">{team}</p>
+          <p className="text-xs text-muted-foreground">ยังไม่มีโปรแกรมนัดถัดไป</p>
         </div>
       </div>
     )
   }
 
+  const home = match.homeId === teamId
+  const opponent = home ? match.awayTeam : match.homeTeam
+  const opponentLogo = home ? match.awayLogo : match.homeLogo
+
   return (
-    <div className="rounded-[12px] border border-border bg-card p-3">
-      <p className="mb-3 truncate text-xs font-semibold text-muted-foreground">ถัดไปของ {team}</p>
-      <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-center">
-        <div className="flex justify-center">
-          <TeamLogo src={match.homeLogo} name={match.homeTeam} size="sm" />
-        </div>
-        <div className="text-xs font-black uppercase text-muted-foreground">
-          {match.homeTeam.slice(0, 3)} <span className="mx-1.5 text-foreground">vs</span> {match.awayTeam.slice(0, 3)}
-        </div>
-        <div className="flex justify-center">
-          <TeamLogo src={match.awayLogo} name={match.awayTeam} size="sm" />
-        </div>
+    <Link href={`/matches?date=${match.dateKey}&match=${match.id}`} className="group flex items-center gap-3 py-3">
+      <div className="relative shrink-0">
+        <TeamLogo src={logo} name={team} size="sm" className="h-8 w-8 p-1.5" />
+        <TeamLogo src={opponentLogo} name={opponent} size="sm" className="absolute -bottom-1 -right-2 h-6 w-6 bg-card p-1" />
       </div>
-      <p className="mt-3 text-center text-sm font-semibold">{match.dateLabel}</p>
-      <p className="mt-1 text-center text-xs text-muted-foreground">{match.timeLabel}</p>
-      <p className="mt-2 truncate text-center text-xs text-muted-foreground">{match.venue}</p>
-    </div>
+      <div className="ml-1 min-w-0 flex-1">
+        <p className="truncate text-sm font-bold">
+          {team} <span className="font-normal text-muted-foreground">พบ</span> {opponent}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {home ? "เหย้า" : "เยือน"} · {match.dateLabel} {match.timeLabel} น.
+        </p>
+      </div>
+      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition group-hover:translate-x-0.5 group-hover:text-primary" />
+    </Link>
   )
 }
 
@@ -1192,7 +1389,185 @@ function StatisticsPanel({
   )
 }
 
-function LineupsPanel({ match, lineups, loading }: { match: MatchItem; lineups: LineupSide[]; loading: boolean }) {
+type LineupPlayer = { id?: number; name?: string; number?: number; pos?: string }
+
+type PlayerMarks = { goals: number; yellow: boolean; red: boolean; subOut?: number; subIn?: number }
+
+// Events and lineups spell names differently ("J. P. van Hecke" vs "Jan Paul van Hecke"),
+// so players are matched on their accent-free surname.
+function playerKey(name?: string | null) {
+  const surname = shortPlayerName(String(name || "")).trim()
+  if (!surname || surname === "-") return ""
+  return surname.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase()
+}
+
+// Goals, cards and substitutions per player name, so the pitch and bench can show them.
+function buildPlayerMarks(events: MatchEvent[]) {
+  const marks = new Map<string, PlayerMarks>()
+  const get = (name?: string | null) => {
+    const key = playerKey(name)
+    if (!key) return null
+    if (!marks.has(key)) marks.set(key, { goals: 0, yellow: false, red: false })
+    return marks.get(key)!
+  }
+  for (const event of events) {
+    const type = String(event.type || "").toLowerCase()
+    const detail = String(event.detail || "").toLowerCase()
+    const minute = event.time?.elapsed ?? undefined
+    if (type.includes("goal") && !detail.includes("own")) {
+      const mark = get(event.player?.name)
+      if (mark) mark.goals += 1
+    } else if (type.includes("card")) {
+      const mark = get(event.player?.name)
+      if (mark) {
+        if (detail.includes("red") || detail.includes("second")) mark.red = true
+        else mark.yellow = true
+      }
+    } else if (type.includes("subst")) {
+      // Provider convention: player = the one going off, assist = the one coming on.
+      const out = get(event.player?.name)
+      const incoming = get(event.assist?.name)
+      if (out) out.subOut = minute
+      if (incoming) incoming.subIn = minute
+    }
+  }
+  return marks
+}
+
+// Splits the starting XI into lines (GK, then each formation line) in provider order,
+// which runs from the player's right to left within each line.
+function buildFormationLines(data?: LineupSide) {
+  const players = (data?.startXI || []).map((item) => item.player || {}).slice(0, 11)
+  if (!players.length) return []
+  const keeperIndex = players.findIndex((player) => String(player.pos || "").toUpperCase() === "GK")
+  const keeper = keeperIndex >= 0 ? players[keeperIndex] : players[0]
+  const outfield = players.filter((player) => player !== keeper)
+  const shape = String(data?.formation || "")
+    .split("-")
+    .map((value) => Number(value))
+    .filter((value) => Number.isInteger(value) && value > 0)
+  const counts = shape.reduce((sum, value) => sum + value, 0) === outfield.length ? shape : [4, 4, Math.max(outfield.length - 8, 0)].filter(Boolean)
+  const lines: LineupPlayer[][] = [[keeper]]
+  let cursor = 0
+  for (const count of counts) {
+    lines.push(outfield.slice(cursor, cursor + count))
+    cursor += count
+  }
+  return lines
+}
+
+function shortPlayerName(name?: string) {
+  const parts = String(name || "").trim().split(/\s+/)
+  if (parts.length <= 1) return parts[0] || "-"
+  // Keep "van Dijk" / "De Bruyne" style surnames together.
+  const tail = parts.slice(1).findIndex((part) => /^[a-zà-ÿ]/.test(part))
+  return tail >= 0 ? parts.slice(tail + 1).join(" ") : parts[parts.length - 1]
+}
+
+function PitchPlayer({ player, marks, x, y, side }: { player: LineupPlayer; marks?: PlayerMarks; x: number; y: number; side: "home" | "away" }) {
+  return (
+    <div className="absolute flex w-[68px] -translate-x-1/2 -translate-y-1/2 flex-col items-center sm:w-[84px]" style={{ left: `${x}%`, top: `${y}%` }}>
+      <div className="relative">
+        <span
+          className={cn(
+            "flex h-8 w-8 items-center justify-center rounded-full border-2 text-xs font-black shadow-md sm:h-9 sm:w-9 sm:text-sm",
+            side === "home" ? "border-white bg-primary text-primary-foreground" : "border-white bg-slate-900 text-white",
+          )}
+        >
+          {player.number ?? "-"}
+        </span>
+        {marks?.goals ? (
+          <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-white px-0.5 text-[9px] leading-none shadow">
+            ⚽{marks.goals > 1 ? <span className="ml-px font-black text-slate-900">{marks.goals}</span> : null}
+          </span>
+        ) : null}
+        {marks?.red || marks?.yellow ? (
+          <span className={cn("absolute -left-1.5 -top-1 h-3.5 w-2.5 rounded-[2px] shadow", marks.red ? "bg-red-600" : "bg-yellow-400")} />
+        ) : null}
+        {marks?.subOut != null ? (
+          <span className="absolute -bottom-1 -right-2 rounded-full bg-white px-1 text-[9px] font-bold leading-4 text-red-600 shadow">{marks.subOut}'</span>
+        ) : null}
+      </div>
+      <span className="mt-1 max-w-full truncate rounded px-1 text-[10px] font-semibold leading-4 text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.7)] sm:text-[11px]">
+        {shortPlayerName(player.name)}
+      </span>
+    </div>
+  )
+}
+
+function PitchMarkings() {
+  return (
+    <svg viewBox="0 0 68 105" preserveAspectRatio="none" className="absolute inset-0 h-full w-full" fill="none" stroke="rgb(255 255 255 / 0.45)" strokeWidth="0.35">
+      <rect x="2" y="2" width="64" height="101" />
+      <line x1="2" y1="52.5" x2="66" y2="52.5" />
+      <circle cx="34" cy="52.5" r="8" />
+      <circle cx="34" cy="52.5" r="0.5" fill="rgb(255 255 255 / 0.45)" />
+      <rect x="15" y="2" width="38" height="16" />
+      <rect x="25" y="2" width="18" height="5.5" />
+      <rect x="15" y="87" width="38" height="16" />
+      <rect x="25" y="97.5" width="18" height="5.5" />
+      <path d="M27 18 A8 8 0 0 0 41 18" />
+      <path d="M27 87 A8 8 0 0 1 41 87" />
+    </svg>
+  )
+}
+
+function LineupTeamBar({ team, logo, data }: { team: string; logo: string; data?: LineupSide }) {
+  return (
+    <div className="flex items-center justify-between gap-3 px-1">
+      <div className="flex min-w-0 items-center gap-2.5">
+        <TeamLogo src={logo} name={team} size="sm" className="h-8 w-8 p-1.5" />
+        <div className="min-w-0">
+          <p className="truncate text-sm font-bold">{team}</p>
+          {data?.coach?.name ? <p className="truncate text-xs text-muted-foreground">ผู้จัดการทีม: {data.coach.name}</p> : null}
+        </div>
+      </div>
+      <span className="shrink-0 rounded-full border border-border bg-card px-2.5 py-1 text-xs font-bold tabular-nums">{data?.formation || "-"}</span>
+    </div>
+  )
+}
+
+function BenchList({ team, logo, data, marks }: { team: string; logo: string; data?: LineupSide; marks: Map<string, PlayerMarks> }) {
+  const bench = (data?.substitutes || []).map((item) => item.player || {})
+  const sorted = [...bench].sort((left, right) => {
+    const l = marks.get(playerKey(left.name))?.subIn
+    const r = marks.get(playerKey(right.name))?.subIn
+    if (l != null && r != null) return l - r
+    if (l != null) return -1
+    if (r != null) return 1
+    return 0
+  })
+  return (
+    <div className="rounded-[14px] border border-border bg-muted/35 p-4">
+      <div className="mb-3 flex items-center gap-2">
+        <TeamLogo src={logo} name={team} size="sm" className="h-6 w-6 p-1" />
+        <h4 className="truncate text-sm font-bold">ตัวสำรอง {team}</h4>
+      </div>
+      {sorted.length ? (
+        <ul className="divide-y divide-border">
+          {sorted.map((player, index) => {
+            const mark = marks.get(playerKey(player.name))
+            return (
+              <li key={`${player.id ?? player.name}-${index}`} className="flex items-center gap-3 py-2 text-sm">
+                <span className="w-6 shrink-0 text-center text-xs font-bold tabular-nums text-muted-foreground">{player.number ?? "-"}</span>
+                <span className={cn("min-w-0 flex-1 truncate", mark?.subIn != null ? "font-semibold" : "text-muted-foreground")}>{player.name || "-"}</span>
+                {mark?.goals ? <span className="text-xs">⚽{mark.goals > 1 ? mark.goals : ""}</span> : null}
+                {mark?.red || mark?.yellow ? <span className={cn("h-3.5 w-2.5 rounded-[2px]", mark.red ? "bg-red-600" : "bg-yellow-400")} /> : null}
+                {mark?.subIn != null ? (
+                  <span className="shrink-0 rounded-full bg-green-600/15 px-2 py-0.5 text-[11px] font-bold text-green-700 dark:text-green-400">ลงสนาม {mark.subIn}'</span>
+                ) : null}
+              </li>
+            )
+          })}
+        </ul>
+      ) : (
+        <p className="text-sm text-muted-foreground">ไม่มีข้อมูลตัวสำรอง</p>
+      )}
+    </div>
+  )
+}
+
+function LineupsPanel({ match, lineups, events, loading }: { match: MatchItem; lineups: LineupSide[]; events: MatchEvent[]; loading: boolean }) {
   if (loading) {
     return (
       <div className="flex min-h-[260px] items-center justify-center rounded-[14px] border border-border bg-muted/35">
@@ -1204,60 +1579,58 @@ function LineupsPanel({ match, lineups, loading }: { match: MatchItem; lineups: 
   if (!lineups.length) {
     return (
       <EmptyDetailState
-        title="ยังไม่มีไลน์อัพจากผู้ให้บริการ"
-        description="เมื่อ provider มี formation, starting XI หรือ substitutes ระบบจะแสดงในหมวดนี้"
+        title="ยังไม่ประกาศรายชื่อตัวจริง"
+        description="ปกติรายชื่อจะออกประมาณ 1 ชั่วโมงก่อนเริ่มแข่ง"
       />
     )
   }
 
-  const sides = [
-    { team: match.homeTeam, logo: match.homeLogo, data: lineups[0] },
-    { team: match.awayTeam, logo: match.awayLogo, data: lineups[1] },
-  ]
+  const home = lineups[0]
+  const away = lineups[1]
+  const marks = buildPlayerMarks(events)
+  const homeLines = buildFormationLines(home)
+  const awayLines = buildFormationLines(away)
+
+  // Home defends the bottom goal, away the top one; each half runs from its goal (4.5%) to near halfway (45.5%).
+  const placeLines = (lines: LineupPlayer[][], side: "home" | "away") =>
+    lines.flatMap((line, lineIndex) => {
+      const depth = lines.length > 1 ? 4.5 + (lineIndex * 41) / (lines.length - 1) : 4.5
+      const y = side === "home" ? 100 - depth : depth
+      return line.map((player, index) => {
+        const slot = ((index + 1) / (line.length + 1)) * 100
+        // Provider lists each line right-to-left from the player's view: that is screen right-to-left
+        // for the team attacking upward (home) and left-to-right for the team attacking downward.
+        const x = side === "home" ? 100 - slot : slot
+        return { player, x, y, key: `${side}-${lineIndex}-${index}` }
+      })
+    })
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      {sides.map((side) => (
-        <div key={side.team} className="rounded-[16px] border border-border bg-muted/35 p-5">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <TeamLogo src={side.logo} name={side.team} size="sm" />
-              <div>
-                <h3 className="font-bold">{side.team}</h3>
-                <p className="text-sm text-muted-foreground">{side.data?.formation || "ไม่มีข้อมูลแผนการเล่น"}</p>
-              </div>
-            </div>
-          </div>
-          {side.data?.coach?.name ? <p className="mb-4 text-sm text-muted-foreground">Manager: {side.data.coach.name}</p> : null}
-          <div className="space-y-2">
-            {(side.data?.startXI || []).slice(0, 11).map((item, index) => (
-              <div key={`${item.player?.name}-${index}`} className="flex items-center justify-between rounded-[10px] border border-border bg-card px-3 py-2 text-sm">
-                <span className="min-w-0 truncate">{item.player?.name || "Player"}</span>
-                <span className="ml-3 flex items-center gap-3 text-muted-foreground">
-                  <span className="rounded-full border border-border px-2 py-0.5 text-xs">{item.player?.number || "-"}</span>
-                  <span>{item.player?.pos || "-"}</span>
-                </span>
-              </div>
-            ))}
-          </div>
-          {(side.data?.substitutes || []).length ? (
-            <div className="mt-5">
-              <p className="mb-3 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Substitutes</p>
-              <div className="space-y-2">
-                {(side.data?.substitutes || []).map((item, index) => (
-                  <div key={`${item.player?.name}-sub-${index}`} className="flex items-center justify-between rounded-[10px] border border-border/70 bg-background px-3 py-2 text-sm">
-                    <span className="min-w-0 truncate">{item.player?.name || "Substitute"}</span>
-                    <span className="ml-3 flex items-center gap-3 text-muted-foreground">
-                      <span className="rounded-full border border-border px-2 py-0.5 text-xs">{item.player?.number || "-"}</span>
-                      <span>{item.player?.pos || "SUB"}</span>
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ) : null}
+    <div className="space-y-4">
+      <div className="mx-auto max-w-[560px] space-y-3">
+        <LineupTeamBar team={match.awayTeam} logo={match.awayLogo} data={away} />
+        <div className="relative aspect-[68/105] w-full overflow-hidden rounded-[16px] border border-emerald-900/30 bg-[repeating-linear-gradient(180deg,#2f8a4a_0,#2f8a4a_9.52%,#2a7d43_9.52%,#2a7d43_19.04%)] shadow-inner">
+          <PitchMarkings />
+          {placeLines(awayLines, "away").map((item) => (
+            <PitchPlayer key={item.key} player={item.player} marks={marks.get(playerKey(item.player.name))} x={item.x} y={item.y} side="away" />
+          ))}
+          {placeLines(homeLines, "home").map((item) => (
+            <PitchPlayer key={item.key} player={item.player} marks={marks.get(playerKey(item.player.name))} x={item.x} y={item.y} side="home" />
+          ))}
         </div>
-      ))}
+        <LineupTeamBar team={match.homeTeam} logo={match.homeLogo} data={home} />
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 pt-1 text-[11px] text-muted-foreground">
+          <span className="flex items-center gap-1">⚽ ยิงประตู</span>
+          <span className="flex items-center gap-1.5"><span className="h-3 w-2 rounded-[2px] bg-yellow-400" />ใบเหลือง</span>
+          <span className="flex items-center gap-1.5"><span className="h-3 w-2 rounded-[2px] bg-red-600" />ใบแดง</span>
+          <span className="flex items-center gap-1.5"><span className="rounded-full bg-card px-1 text-[9px] font-bold text-red-600 shadow">67'</span>ถูกเปลี่ยนออก</span>
+        </div>
+      </div>
+
+      <div className="grid gap-3 md:grid-cols-2">
+        <BenchList team={match.homeTeam} logo={match.homeLogo} data={home} marks={marks} />
+        <BenchList team={match.awayTeam} logo={match.awayLogo} data={away} marks={marks} />
+      </div>
     </div>
   )
 }
