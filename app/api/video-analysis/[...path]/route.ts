@@ -1,10 +1,10 @@
 ﻿import { NextRequest } from "next/server"
 
 import { requireAdminRoles } from "@/lib/server/auth"
+import { getVideoAnalysisBase } from "@/lib/server/video-analysis-base"
 
 export const runtime = "nodejs"
 
-const apiBase = (process.env.VIDEO_ANALYSIS_API_BASE_URL || process.env.NEXT_PUBLIC_VIDEO_ANALYSIS_API_BASE_URL || "https://sn-gamestate-web.onrender.com").replace(/\/$/, "")
 const serviceToken = process.env.VIDEO_ANALYSIS_SERVICE_TOKEN?.trim() || ""
 
 // Listing and deleting jobs are admin-only; uploads, job status and result files keep their
@@ -25,6 +25,7 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     }
   }
 
+  const apiBase = await getVideoAnalysisBase()
   const target = new URL(`${apiBase}/${path.join("/")}`)
   target.search = new URL(request.url).search
   const headers = new Headers(request.headers)
