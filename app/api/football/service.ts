@@ -1520,6 +1520,8 @@ async function shouldRefreshFixtureCache(seasonValue?: string) {
   return Date.now() - new Date(latestFixture.syncedAt).getTime() > FIXTURE_CACHE_MAX_AGE_MS
 }
 
+let topScorersCache: { at: number; rows: any[] } | null = null
+
 export const footballService = {
   async getFixtures(params?: FixtureQueryParams) {
     const season = getPremierLeagueSeasonByLabel(params?.season)
@@ -1812,7 +1814,32 @@ export const footballService = {
     }
   },
   async getTopScorers() {
-    return []
+    if (topScorersCache && Date.now() - topScorersCache.at < 10 * 60 * 1000) return topScorersCache.rows
+    const rows = await fetchAllSportsApi({ met: "Topscorers", leagueId: DEFAULT_LEAGUE_ID })
+    // The provider returns several ranked blocks (each restarting at place 1); a short leftover
+    // block from an older table can come first, so use the largest block.
+    const blocks: any[][] = []
+    for (const row of Array.isArray(rows) ? rows : []) {
+      if (Number(row?.player_place) === 1 || !blocks.length) blocks.push([])
+      blocks[blocks.length - 1].push(row)
+    }
+    const table = blocks.sort((left, right) => right.length - left.length)[0] || []
+    const scorers = table
+      .map((row) => ({
+        id: String(row.player_key || ""),
+        name: String(row.player_name || ""),
+        teamId: String(row.team_key || ""),
+        teamName: String(row.team_name || ""),
+        teamNameThai: String(row.team_name || ""),
+        goals: Number(row.goals) || 0,
+        assists: Number(row.assists) || 0,
+        photo: "",
+        teamLogo: "",
+      }))
+      .filter((row) => row.name && row.goals > 0)
+      .sort((left, right) => right.goals - left.goals)
+    topScorersCache = { at: Date.now(), rows: scorers }
+    return scorers
   },
   async getTopAssists() {
     return []
