@@ -1,6 +1,6 @@
 ﻿"use client"
 
-import { ChangeEvent, useEffect, useMemo, useRef, useState } from "react"
+import { ChangeEvent, Fragment, useEffect, useMemo, useRef, useState } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import useSWR from "swr"
@@ -56,6 +56,18 @@ import { useAuthSession } from "@/hooks/use-auth-session"
 import { cn } from "@/lib/utils"
 import { COMMUNITY_FEED_UI_TEXT, COMMUNITY_FEED_UI_TOKENS, deriveCommunityTrendingTopics } from "@/lib/community-feed-ui"
 import { copyText, isSecureBrowserContext } from "@/lib/browser"
+import {
+  CommunityHighlightCard,
+  CommunityHotMatches,
+  PremierLeagueShortsStories,
+  ReactionButton,
+  TeamCrest,
+  topReactions,
+  useCommunityFixtures,
+  useRecentHighlights,
+  useTeamLookup,
+  type ReactionId,
+} from "@/components/community-live"
 
 type CommunityPostMedia = {
   id: string
@@ -95,6 +107,8 @@ type CommunityPost = {
   isPinned: boolean
   isHot: boolean
   isLiked: boolean
+  myReaction?: string | null
+  reactions?: Partial<Record<string, number>>
   tags?: string[]
   teamIds?: string[]
   playerIds?: string[]
@@ -149,6 +163,7 @@ type CommunityPost = {
     id: string
     name: string
     avatar: string
+    favoriteTeam?: string
     fanProfile?: {
       badges: Array<{ id: string; label: string; description: string } | undefined>
       stats?: Record<string, unknown>
@@ -424,6 +439,9 @@ function isAuthenticationError(error: unknown) {
   return error instanceof Error && /authentication required|unauthorized|ต้องเข้าสู่ระบบ/i.test(error.message)
 }
 
+const feedActionClass =
+  "inline-flex w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] px-1 py-2 text-[13px] font-medium sm:px-2 sm:text-sm text-muted-foreground transition hover:bg-accent-soft hover:text-foreground disabled:opacity-60"
+
 function actionButtonClass(active = false, tone: "primary" | "danger" = "primary") {
   if (tone === "danger") {
     return cn(
@@ -630,6 +648,9 @@ export default function CommunityPage() {
     return `/community/posts?${params.toString()}`
   }, [feedTab, searchQuery, selectedCategory])
 
+  const liveFixtures = useCommunityFixtures()
+  const lookupTeam = useTeamLookup(liveFixtures)
+  const recentHighlights = useRecentHighlights()
   const { data, isLoading, mutate } = useSWR<{ items: CommunityPost[]; stats: Record<string, number> }>(
     token ? [query, token] : query,
     (key: string | [string, string]) => {
@@ -2301,20 +2322,28 @@ export default function CommunityPage() {
     )
   }
 
-  async function handleLike(postId: string) {
+  async function handleLike(postId: string, reaction: ReactionId | null = null) {
     if (!requireLogin("กรุณาเข้าสู่ระบบเพื่อกดถูกใจ")) return
     try {
       setLikingPostId(postId)
-      const result = await fetchJson<{ liked: boolean; likes: number }>(`/community/posts/${postId}/like`, {
-        method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
-      })
+      const result = await fetchJson<{ liked: boolean; likes: number; reaction: string | null; reactions: Partial<Record<string, number>> }>(
+        `/community/posts/${postId}/like`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}` },
+          body: JSON.stringify(reaction ? { reaction } : {}),
+        },
+      )
       await mutate(
         (current) =>
           current
             ? {
                 ...current,
-                items: current.items.map((item) => (item.id === postId ? { ...item, isLiked: result.liked, likes: result.likes } : item)),
+                items: current.items.map((item) =>
+                  item.id === postId
+                    ? { ...item, isLiked: result.liked, likes: result.likes, myReaction: result.reaction, reactions: result.reactions }
+                    : item,
+                ),
               }
             : current,
         false,
@@ -3322,14 +3351,18 @@ export default function CommunityPage() {
           </Dialog>
 
           <Dialog open={Boolean(activeStory)} onOpenChange={(open) => (!open ? closeStoryViewer() : undefined)}>
-            <DialogContent className="max-w-md rounded-[28px] border-border/60 bg-popover p-0 text-popover-foreground">
+            <DialogContent showCloseButton={false} className="max-w-md rounded-[28px] border-border/60 bg-popover p-0 text-popover-foreground">
               <DialogHeader className="sr-only">
                 <DialogTitle>ตัวดูสตอรี่</DialogTitle>
                 <DialogDescription>แสดงสตอรี่ของผู้ใช้ พร้อมปุ่มเลื่อนไปสตอรี่ก่อนหน้าและถัดไป</DialogDescription>
               </DialogHeader>
               {activeStory ? (
                 <div className="overflow-hidden rounded-[28px]">
-                  <div className="relative h-[560px]">
+                  <div className="relative h-[min(640px,85vh)] bg-black">
+                    {/* Blurred copy fills the frame so landscape images are shown whole instead of cropped. */}
+                    {!storyNeedsProtectedPreview(activeStory) && !storyIsVideo(activeStory) && getStoryImage(activeStory) ? (
+                      <img src={getStoryImage(activeStory)} alt="" aria-hidden className="absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-2xl" />
+                    ) : null}
                     {storyNeedsProtectedPreview(activeStory) ? (
                       <div className="flex h-full w-full items-center justify-center bg-black/30 text-sm text-white/70">
                         กำลังโหลดสตอรี่...
@@ -3339,7 +3372,7 @@ export default function CommunityPage() {
                         key={`${activeStory.id}:${getStoryVideo(activeStory)}`}
                         ref={activeStoryVideoRef}
                         src={getStoryVideo(activeStory)}
-                        className="h-full w-full object-cover"
+                        className="relative h-full w-full object-contain"
                         autoPlay
                         playsInline
                         muted
@@ -3352,7 +3385,7 @@ export default function CommunityPage() {
                         key={`${activeStory.id}:${getStoryImage(activeStory)}`}
                         src={getStoryImage(activeStory)}
                         alt={activeStory.author.name}
-                        className="h-full w-full object-cover"
+                        className="relative h-full w-full object-contain"
                       />
                     ) : (
                       <div className="flex h-full w-full items-center justify-center bg-black/30 text-sm text-white/70">
@@ -3360,12 +3393,13 @@ export default function CommunityPage() {
                       </div>
                     )}
                     <div
-                      className="absolute inset-0"
+                      className="pointer-events-none absolute inset-0"
                       style={{
                         backgroundImage: getStoryThemeStyle(activeStory.style?.theme || "neon").overlay.replaceAll("_", " "),
                       }}
                     />
-                    <div className="absolute left-0 right-0 top-0 space-y-4 p-5">
+                    <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/60 to-transparent" />
+                    <div className="absolute left-0 right-14 top-0 space-y-4 p-5">
                       <div className="flex gap-1.5">
                         {(activeStoryGroup?.stories || []).map((story, index) => (
                           <div key={story.id} className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/20">
@@ -3542,6 +3576,8 @@ export default function CommunityPage() {
               </div>
             </header>
 
+            <CommunityHotMatches fixtures={liveFixtures} onRequireLogin={() => requireLogin("เข้าสู่ระบบเพื่อร่วมโหวต")} />
+
             <Card className={communityPanelClass}>
               <CardContent className="p-3 sm:p-4">
                 <div className="flex gap-3 overflow-x-auto pb-1">
@@ -3599,6 +3635,8 @@ export default function CommunityPage() {
                       </span>
                     </button>
                   ))}
+
+                  <PremierLeagueShortsStories />
                 </div>
               </CardContent>
             </Card>
@@ -3886,7 +3924,10 @@ export default function CommunityPage() {
                     Retry
                   </Button>
                 </Card>
-              ) : posts.map((post) => {
+              ) : posts.map((post, postIndex) => {
+                const feedHighlight = postIndex === 1 ? recentHighlights[0] : postIndex === 6 ? recentHighlights[1] : undefined
+                const authorTeam = lookupTeam(post.author.favoriteTeam)
+                const postReactions = topReactions(post.reactions)
                 const isSaved = savedPostIds.has(post.id)
                 const postImages = getPostImages(post)
                 const cover = postImages[0] || ""
@@ -3896,7 +3937,8 @@ export default function CommunityPage() {
                 const isOwner = Boolean(user?.id && post.author.id === user.id)
                 const canUseAdminActions = user?.role === "admin"
                 return (
-                  <Card key={post.id} className={cn("overflow-hidden", communityPanelClass)}>
+                  <Fragment key={post.id}>
+                  <Card className={cn("overflow-hidden", communityPanelClass)}>
                     <CardContent className="p-4">
                       <div className="flex items-start gap-3">
                         <Link href={`/community/friends/${post.author.id}`}>
@@ -3911,6 +3953,12 @@ export default function CommunityPage() {
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-2">
                                 <Link href={`/community/friends/${post.author.id}`} className="text-[15px] font-semibold text-foreground">{post.author.name}</Link>
+                                {authorTeam ? (
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-border bg-background/60 py-0.5 pl-0.5 pr-2 text-[10px] font-semibold text-muted-foreground" title={`แฟน ${authorTeam.name}`}>
+                                    <TeamCrest src={authorTeam.logo} name={authorTeam.name} className="h-4 w-4 border-0 p-0" />
+                                    <span className="hidden sm:inline">{authorTeam.name}</span>
+                                  </span>
+                                ) : null}
                                 {(post.author.fanProfile?.badges || []).slice(0, 2).map((badge) =>
                                   badge ? (
                                     <Badge key={badge.id} className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary hover:bg-primary/10">
@@ -3939,6 +3987,10 @@ export default function CommunityPage() {
                               <DropdownMenuContent align="end" className="w-56 rounded-2xl border-border bg-popover p-2 text-popover-foreground shadow-2xl">
                                 {isOwner ? (
                                   <>
+                                    <DropdownMenuItem onSelect={() => void savePost(post)} className="rounded-xl">
+                                      <Bookmark className={cn("h-4 w-4", isSaved && "fill-current")} />
+                                      {isSaved ? "บันทึกแล้ว" : "บันทึกโพสต์"}
+                                    </DropdownMenuItem>
                                     <DropdownMenuItem onSelect={() => void openEditPost(post)} className="rounded-xl">
                                       <Edit3 className="h-4 w-4" />
                                       แก้ไขโพสต์
@@ -3958,8 +4010,8 @@ export default function CommunityPage() {
                                 ) : (
                                   <>
                                     <DropdownMenuItem onSelect={() => void savePost(post)} className="rounded-xl">
-                                      <Bookmark className="h-4 w-4" />
-                                      บันทึกโพสต์
+                                      <Bookmark className={cn("h-4 w-4", isSaved && "fill-current")} />
+                                      {isSaved ? "บันทึกแล้ว" : "บันทึกโพสต์"}
                                     </DropdownMenuItem>
                                     <DropdownMenuItem onSelect={() => void shareLink(post)} className="rounded-xl">
                                       <Copy className="h-4 w-4" />
@@ -4005,22 +4057,60 @@ export default function CommunityPage() {
                           ) : null}
                           <p className="mt-2 line-clamp-3 text-sm leading-6 text-muted-foreground sm:text-[15px]">{post.excerpt}</p>
 
-                          {post.matchId && post.matchContext ? (
-                            <Link
-                              href={`/community/matches/${post.matchId}`}
-                              className="mt-3 flex items-center justify-between gap-3 rounded-[12px] border border-primary/20 bg-primary/8 p-3 transition hover:border-primary/40 hover:bg-primary/12"
-                            >
-                              <div className="min-w-0">
-                                <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">Match Room</p>
-                                <p className="mt-1 truncate text-sm font-semibold text-foreground">
-                                  {post.matchContext.homeTeam} vs {post.matchContext.awayTeam}
-                                </p>
-                              </div>
-                              <span className="shrink-0 rounded-full border border-white/10 bg-background/50 px-3 py-1 text-xs text-muted-foreground">
-                                เปิดห้อง
-                              </span>
-                            </Link>
-                          ) : null}
+                          {post.matchId && post.matchContext ? (() => {
+                            const context = post.matchContext
+                            // Prefer the fixture's current state over the snapshot saved with the post.
+                            const fixture = liveFixtures.find((item) => String(item.id) === String(post.matchId))
+                            const live = Boolean(fixture?.status?.isLive)
+                            const homeScore = fixture ? fixture.goals.home : context.homeScore
+                            const awayScore = fixture ? fixture.goals.away : context.awayScore
+                            const kickoff = fixture?.date || context.kickoff
+                            const finished = fixture
+                              ? Boolean(fixture.status?.isFinished)
+                              : Boolean(kickoff && new Date(kickoff).getTime() < Date.now() - 3 * 3600000)
+                            const hasScore = (live || finished) && homeScore !== null && awayScore !== null
+                            return (
+                              <Link
+                                href={`/community/matches/${post.matchId}`}
+                                className="group mt-3 block overflow-hidden rounded-[14px] border border-primary/25 bg-gradient-to-r from-primary/12 via-card to-primary/12 p-3 transition hover:border-primary/50"
+                              >
+                                <div className="flex items-center justify-between text-[11px] font-semibold">
+                                  <span className="inline-flex items-center gap-1 text-primary">
+                                    <MessageCircle className="h-3.5 w-3.5" />
+                                    ห้องคุยแมตช์
+                                  </span>
+                                  {live ? (
+                                    <span className="inline-flex items-center gap-1 rounded-full bg-red-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" />
+                                      LIVE{fixture?.status?.elapsed ? ` ${fixture.status.elapsed}'` : ""}
+                                    </span>
+                                  ) : finished ? (
+                                    <span className="text-muted-foreground">จบเกม</span>
+                                  ) : kickoff ? (
+                                    <span className="text-muted-foreground">
+                                      {new Date(kickoff).toLocaleString("th-TH", { timeZone: "Asia/Bangkok", weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="mt-2 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    <TeamCrest src={context.homeLogo || fixture?.teams.home.logo} name={context.homeTeam} className="h-9 w-9" />
+                                    <span className="truncate text-sm font-bold text-foreground">{context.homeTeam}</span>
+                                  </div>
+                                  <span className="rounded-lg bg-background/80 px-2.5 py-1 text-base font-black tabular-nums text-foreground">
+                                    {hasScore ? `${homeScore} - ${awayScore}` : "VS"}
+                                  </span>
+                                  <div className="flex min-w-0 items-center justify-end gap-2">
+                                    <span className="truncate text-right text-sm font-bold text-foreground">{context.awayTeam}</span>
+                                    <TeamCrest src={context.awayLogo || fixture?.teams.away.logo} name={context.awayTeam} className="h-9 w-9" />
+                                  </div>
+                                </div>
+                                <span className="mt-2 flex items-center justify-center gap-1 text-[11px] font-bold text-primary opacity-80 transition group-hover:opacity-100">
+                                  เข้าห้องคุย →
+                                </span>
+                              </Link>
+                            )
+                          })() : null}
 
                           {post.sharedItem?.title ? (
                             <a href={post.sharedItem.url} target="_blank" rel="noopener noreferrer" className="mt-3 flex items-center gap-3 rounded-[12px] border border-white/10 bg-background/40 p-3 transition hover:bg-background/70">
@@ -4105,43 +4195,70 @@ export default function CommunityPage() {
                             </div>
                           ) : null}
 
-                          <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-                            <button onClick={() => handleLike(post.id)} disabled={likingPostId === post.id} className={actionButtonClass(post.isLiked)}>
-                              {likingPostId === post.id ? <Loader2 className="h-4 w-4 animate-spin" /> : "♥"}
-                              <span>{post.likes}</span>
-                            </button>
-                            <Link href={`/community/${post.id}`} className={actionButtonClass(false)}>
+                          <div className="mt-4 flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                            <span className="flex items-center gap-1.5">
+                              {postReactions.length ? (
+                                <span className="flex -space-x-1">
+                                  {postReactions.map((reaction) => (
+                                    <span key={reaction.id} className="flex h-5 w-5 items-center justify-center rounded-full border border-card bg-background text-[12px]">
+                                      {reaction.emoji}
+                                    </span>
+                                  ))}
+                                </span>
+                              ) : post.likes ? (
+                                <span className="text-[13px]">❤️</span>
+                              ) : null}
+                              {post.likes ? <span>{post.likes.toLocaleString("th-TH")}</span> : <span>เป็นคนแรกที่กดถูกใจ</span>}
+                            </span>
+                            <span className="flex items-center gap-3">
+                              {post.comments ? (
+                                <Link href={`/community/${post.id}`} className="hover:underline">
+                                  {post.comments} ความคิดเห็น
+                                </Link>
+                              ) : null}
+                              {post.reposts ? <span>{post.reposts} แชร์</span> : null}
+                              <span className="inline-flex items-center gap-1">
+                                <Eye className="h-3.5 w-3.5" />
+                                {post.views}
+                              </span>
+                            </span>
+                          </div>
+
+                          <div className="mt-2 grid grid-cols-3 gap-1 border-t border-border pt-1.5 text-sm text-muted-foreground">
+                            <ReactionButton
+                              myReaction={post.myReaction || (post.isLiked ? "like" : null)}
+                              busy={likingPostId === post.id}
+                              onReact={(reaction) => void handleLike(post.id, reaction)}
+                              className={feedActionClass}
+                            />
+                            <Link href={`/community/${post.id}`} className={feedActionClass}>
                               <MessageCircle className="h-4 w-4" />
-                              <span>{post.comments}</span>
+                              คอมเมนต์
                             </Link>
-                            <button
-                              onClick={() => openRepostComposer(post)}
-                              disabled={sharingFeedPostId === post.id || isReposted}
-                              className={actionButtonClass(isReposted)}
-                            >
-                              {sharingFeedPostId === post.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Repeat2 className="h-4 w-4" />}
-                              <span>{post.reposts}</span>
-                            </button>
-                            <div className={actionButtonClass(false)}>
-                              <Eye className="h-4 w-4" />
-                              <span>{post.views}</span>
-                            </div>
-                            <button onClick={() => savePost(post)} disabled={savingPostId === post.id} className={actionButtonClass(isSaved)}>
-                              {savingPostId === post.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bookmark className={cn("h-4 w-4", isSaved && "fill-current")} />}
-                              <span>{isSaved ? "Saved" : "Save"}</span>
-                            </button>
-                            <button onClick={() => shareLink(post)} className={actionButtonClass(false)}>
-                              <Share2 className="h-4 w-4" />
-                              <span>Share</span>
-                            </button>
-                            <Link href={buildChatShareHref(post)} className={actionButtonClass(false)}>
-                              <MessageSquare className="h-4 w-4" />
-                              <span>Chat</span>
-                            </Link>
-                            <button onClick={() => reportPost(post.id)} disabled={reportingPostId === post.id} className={actionButtonClass(false, "danger")}>
-                              {reportingPostId === post.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Flag className="h-4 w-4" />}
-                              <span>Report</span>
-                            </button>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <button type="button" className={cn(feedActionClass, isReposted && "text-primary")}>
+                                  {sharingFeedPostId === post.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
+                                  แชร์
+                                </button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end" className="w-52 rounded-2xl border-border bg-popover p-2 text-popover-foreground shadow-2xl">
+                                <DropdownMenuItem onSelect={() => openRepostComposer(post)} disabled={isReposted || sharingFeedPostId === post.id} className="rounded-xl">
+                                  <Repeat2 className="h-4 w-4" />
+                                  {isReposted ? "รีโพสต์แล้ว" : "รีโพสต์ลงฟีด"}
+                                </DropdownMenuItem>
+                                <DropdownMenuItem asChild className="rounded-xl">
+                                  <Link href={buildChatShareHref(post)}>
+                                    <MessageSquare className="h-4 w-4" />
+                                    ส่งให้เพื่อนในแชท
+                                  </Link>
+                                </DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => void shareLink(post)} className="rounded-xl">
+                                  <Copy className="h-4 w-4" />
+                                  คัดลอกลิงก์
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </div>
 
                           <div className="mt-4 flex items-center gap-3 rounded-full bg-background/70 px-3 py-2">
@@ -4150,7 +4267,7 @@ export default function CommunityPage() {
                               <AvatarFallback>{user?.name?.charAt(0) || "F"}</AvatarFallback>
                             </Avatar>
                             <Link href={`/community/${post.id}`} className="text-sm text-muted-foreground transition hover:text-foreground">
-                              Write your comment
+                              เขียนความคิดเห็น...
                             </Link>
                             <Link href={`/community/${post.id}`} className="ml-auto text-xs font-medium text-primary hover:text-primary">
                               อ่านต่อ
@@ -4160,6 +4277,8 @@ export default function CommunityPage() {
                       </div>
                     </CardContent>
                   </Card>
+                  {feedHighlight ? <CommunityHighlightCard item={feedHighlight} fixtures={liveFixtures} /> : null}
+                  </Fragment>
                 )
               })}
 

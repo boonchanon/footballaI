@@ -4,6 +4,7 @@ import type { SortOrder } from "mongoose"
 import { getAuthUser, requireAuthUser } from "@/lib/server/auth"
 import { buildCommunityFeedIsolationFilter, buildViewerVisibleModeratedContentFilter, mapCommunityPostWithMedia } from "@/lib/server/community"
 import { getLegacyLikeState } from "@/lib/server/community-admin"
+import { loadReactionSummaries } from "@/lib/server/community-reactions"
 import {
   assertCommunityPostingAllowed,
   createModerationLog,
@@ -19,7 +20,7 @@ import { validateCommunityPreferences } from "@/lib/server/community-preferences
 import { createCommunityNotification, notifyFriendsAboutApprovedPost, notifyMatchRoomFollowers } from "@/lib/server/community-notifications"
 import { connectDatabase } from "@/lib/server/db"
 import { errorResponse, ok, parsePagination } from "@/lib/server/http"
-import { CommunityMedia, CommunityPost, PostLike } from "@/lib/server/models"
+import { CommunityMedia, CommunityPost } from "@/lib/server/models"
 
 type MediaAttachmentValidation = {
   records: any[]
@@ -242,20 +243,19 @@ export async function GET(request: NextRequest) {
       : candidatePosts
     const posts = shouldRankInMemory ? rankedPosts.slice(skip, skip + limit) : rankedPosts
 
-    const likedPostIds =
-      viewer && posts.length > 0
-        ? new Set(
-            (await PostLike.find({ user: viewer._id, post: { $in: posts.map((post: any) => post._id) } }).select("post")).map((item: any) =>
-              item.post.toString(),
-            ),
-          )
-        : new Set<string>()
+    const viewerId = viewer?._id?.toString?.() || ""
+    const reactionSummary = await loadReactionSummaries(
+      posts.map((post: any) => post._id.toString()),
+      viewerId,
+    )
 
     return ok({
       items: await Promise.all(posts.map(async (post: any) => {
-        const legacyLiked = viewer ? getLegacyLikeState(post, viewer._id.toString()) : false
-        const likedSet = legacyLiked && !likedPostIds.has(post._id.toString()) ? new Set([...likedPostIds, post._id.toString()]) : likedPostIds
-        return addOwnerPendingPreviews(await mapCommunityPostWithMedia(post, viewer), post, viewer)
+        const postId = post._id.toString()
+        const legacyLiked = viewer ? getLegacyLikeState(post, viewerId) : false
+        const myReaction = reactionSummary.mine.get(postId) || (legacyLiked ? "like" : null)
+        const mapped = await addOwnerPendingPreviews(await mapCommunityPostWithMedia(post, viewer), post, viewer)
+        return { ...mapped, isLiked: Boolean(myReaction), myReaction, reactions: reactionSummary.counts.get(postId) || {} }
       })),
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
       stats: { total, published: stats[0], flagged: stats[1], hidden: stats[2] },
