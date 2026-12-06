@@ -12,9 +12,11 @@ export async function GET() {
       rank: index + 1,
       teamId: team.teamId,
       teamName: team.teamName,
-      teamNameThai: team.teamName,
+      teamNameThai: team.teamNameThai || team.teamName,
       teamLogo: team.teamLogo,
       cleanSheets: team.cleanSheets,
+      played: team.played,
+      conceded: team.conceded,
     }))
 
     return NextResponse.json({

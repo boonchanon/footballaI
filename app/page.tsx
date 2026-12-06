@@ -4,7 +4,7 @@ import Link from "next/link"
 import Image from "next/image"
 import { useEffect, useMemo, useState } from "react"
 import useSWR from "swr"
-import { Brain, ChevronRight, Globe2, Heart, Loader2, MapPin, MessagesSquare, Play, Shield, Trophy } from "lucide-react"
+import { Brain, Check, ChevronRight, Globe2, Heart, Loader2, Lock, MapPin, MessagesSquare, Play, Shield, Trophy } from "lucide-react"
 
 import { Navigation } from "@/components/navigation"
 import { Footer } from "@/components/footer"
@@ -244,6 +244,54 @@ function TeamPicker({
   )
 }
 
+// Guests see what following a team gives them, and log in to use it.
+function GuestFavoriteCard({ teams }: { teams: TeamOption[] }) {
+  const preview = teams.slice(0, 5)
+  return (
+    <div className="rounded-[20px] border border-border/70 bg-card/90 p-5 shadow-xl backdrop-blur-md md:p-6">
+      <div className="relative">
+        <div className="flex justify-center gap-2 opacity-40 blur-[2px]" aria-hidden>
+          {(preview.length ? preview : Array.from({ length: 5 }).map(() => null)).map((team, index) =>
+            team?.logo ? (
+              <span key={team.name} className="flex h-12 w-12 items-center justify-center rounded-full border border-border bg-background p-2">
+                <Image src={team.logo} alt="" width={32} height={32} className="h-full w-full object-contain" unoptimized={team.logo.startsWith("http")} />
+              </span>
+            ) : (
+              <span key={index} className="h-12 w-12 rounded-full bg-muted" />
+            ),
+          )}
+        </div>
+        <span className="absolute inset-0 flex items-center justify-center">
+          <span className="flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg shadow-primary/30">
+            <Lock className="h-5 w-5" />
+          </span>
+        </span>
+      </div>
+
+      <p className="mt-4 text-center text-lg font-black">ติดตามทีมโปรดของคุณ</p>
+      <p className="mt-1 text-center text-xs text-muted-foreground">เข้าสู่ระบบเพื่อปักหมุดทีมที่คุณเชียร์ไว้หน้าแรก</p>
+
+      <ul className="mx-auto mt-4 max-w-xs space-y-2 text-sm">
+        {["นัดถัดไปและผลสดของทีมคุณ ทุกครั้งที่เข้าเว็บ", "คอมมูนิตี้คัดโพสต์เรื่องทีมคุณขึ้นก่อน", "ใช้ได้ทุกเครื่อง ไม่ต้องตั้งค่าใหม่"].map((item) => (
+          <li key={item} className="flex items-start gap-2">
+            <Check className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
+            <span className="text-foreground/85">{item}</span>
+          </li>
+        ))}
+      </ul>
+
+      <div className="mt-5 grid grid-cols-2 gap-2">
+        <Button asChild variant="outline" className="h-11 rounded-lg bg-background/60">
+          <Link href="/register">สมัครฟรี</Link>
+        </Button>
+        <Button asChild className="h-11 rounded-lg">
+          <Link href="/login?next=/">เข้าสู่ระบบ</Link>
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 const LOCAL_FAVORITE_KEY = "footballai_favorite_team"
 
 function normalizeTeam(value: string) {
@@ -369,7 +417,8 @@ export default function Home() {
     }
     return Array.from(map.values()).sort((left, right) => left.name.localeCompare(right.name))
   }, [fixtures])
-  const favoriteTeam = resolveTeam(user?.favoriteTeam || localFavorite, teams)
+  // Following a team is a member feature; guests get the login card instead.
+  const favoriteTeam = isLoggedIn ? resolveTeam(user?.favoriteTeam || localFavorite, teams) : null
   const favoriteFixture = useMemo(() => {
     if (!favoriteTeam) return null
     const plays = (fixture: Fixture) => fixture.teams.home.name === favoriteTeam.name || fixture.teams.away.name === favoriteTeam.name
@@ -400,7 +449,7 @@ export default function Home() {
   }
   const strip = [...recent, ...upcoming]
   const highlights = Array.isArray(highlightData?.data) ? highlightData.data : []
-  const scorers: Array<{ id: string; name: string; teamName: string; goals: number }> = (scorersData?.players || []).slice(0, 5)
+  const scorers: Array<{ id: string; name: string; nameTh?: string; teamName: string; teamNameThai?: string; teamLogo?: string; goals: number }> = (scorersData?.players || []).slice(0, 5)
   const logoByTeam = useMemo(() => {
     const map = new Map<string, string>()
     for (const fixture of fixtures) {
@@ -470,6 +519,8 @@ export default function Home() {
 
             {!fixtures.length ? (
               <div className="h-[320px] animate-pulse rounded-[20px] border border-border bg-card/70" />
+            ) : !isLoggedIn ? (
+              <GuestFavoriteCard teams={teams} />
             ) : favoriteTeam && !picking ? (
               favoriteFixture ? (
                 <FeaturedMatch fixture={favoriteFixture} now={now} teamName={favoriteTeam.name} onChangeTeam={() => setPicking(true)} />
@@ -535,10 +586,10 @@ export default function Home() {
                   {scorers.map((player, index) => (
                     <li key={player.id || player.name} className="flex items-center gap-3 px-4 py-3">
                       <span className={cn("w-5 text-center text-sm font-black", index === 0 ? "text-primary" : "text-muted-foreground")}>{index + 1}</span>
-                      <Crest src={logoByTeam.get(player.teamName)} name={player.teamName} className="h-8 w-8" />
+                      <Crest src={player.teamLogo || logoByTeam.get(player.teamName)} name={player.teamName} className="h-8 w-8" />
                       <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-bold">{player.name}</p>
-                        <p className="truncate text-xs text-muted-foreground">{player.teamName}</p>
+                        <p className="truncate text-sm font-bold">{player.nameTh || player.name}</p>
+                        <p className="truncate text-xs text-muted-foreground">{player.teamNameThai || player.teamName}</p>
                       </div>
                       <span className="text-lg font-black tabular-nums">{player.goals}</span>
                       <span className="text-xs text-muted-foreground">ประตู</span>

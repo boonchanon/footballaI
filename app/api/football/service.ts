@@ -8,6 +8,8 @@ import {
 } from "@/lib/season"
 import { getFootballApiConfig, getFootballTeamsApiConfig } from "@/lib/server/app-settings"
 import { resolveTeamLogo } from "@/lib/team-logos"
+import { teamNameTh } from "@/lib/team-names-th"
+import { getThaiPlayerNames } from "@/lib/server/player-names-th"
 
 const API_BASE_URL = (process.env.API_BASE_URL || process.env.ALLSPORTS_API_BASE_URL || "https://apiv2.allsportsapi.com/football/").replace(/\/+$/, "")
 const API_KEY = process.env.API_KEY || process.env.ALLSPORTS_API_KEY || ""
@@ -209,6 +211,12 @@ function parseScorePair(value: unknown) {
   }
 }
 
+// AllSportsAPI sends "goalscorers"; some older/cached payloads use "goalscorer".
+function getGoalscorers(item: any): any[] {
+  if (Array.isArray(item?.goalscorers) && item.goalscorers.length) return item.goalscorers
+  return Array.isArray(item?.goalscorer) ? item.goalscorer : []
+}
+
 function countGoalsFromScorers(goalscorer: unknown) {
   let home = 0
   let away = 0
@@ -261,7 +269,7 @@ function mapFixture(item: any) {
     toScoreNumber(item.event_away_final_result) ??
     toScoreNumber(item.away_score)
   const parsedFinalScore = parseScorePair(item.event_final_result ?? item.event_ft_result ?? item.match_result)
-  const countedGoals = countGoalsFromScorers(item.goalscorer)
+  const countedGoals = countGoalsFromScorers(getGoalscorers(item))
   const providerLiveFlag = item.event_live ?? item.match_live ?? item.live ?? null
   const homeScoreValue = directHomeScore ?? parsedFinalScore.home ?? countedGoals.home
   const awayScoreValue = directAwayScore ?? parsedFinalScore.away ?? countedGoals.away
@@ -652,7 +660,7 @@ function normalizeFixturePlayerStats(detail: any) {
     }
   }
 
-  const goalscorers = Array.isArray(detail?.goalscorer) ? detail.goalscorer : []
+  const goalscorers = getGoalscorers(detail)
   for (const goal of goalscorers) {
     const scorerName = extractPlayerName(goal, ["home_scorer", "away_scorer", "scorer", "player"])
     const assistName = extractPlayerName(goal, ["home_assist", "away_assist", "assist"])
@@ -914,7 +922,7 @@ function mapFixtureEventItem(item: any) {
     detail: string
   }> = []
 
-  for (const goal of Array.isArray(item.goalscorer) ? item.goalscorer : []) {
+  for (const goal of getGoalscorers(item)) {
     const isHome = Boolean(goal.home_scorer)
     events.push({
       time: { elapsed: goal.time ? Number.parseInt(String(goal.time), 10) || null : null },
@@ -1163,7 +1171,7 @@ function mergeFixtureDetail(base: any, live: any) {
   return {
     ...base,
     ...live,
-    goalscorer: Array.isArray(live?.goalscorer) && live.goalscorer.length > 0 ? live.goalscorer : base?.goalscorer,
+    goalscorers: getGoalscorers(live).length > 0 ? getGoalscorers(live) : getGoalscorers(base),
     cards: Array.isArray(live?.cards) && live.cards.length > 0 ? live.cards : base?.cards,
     substitutions: Array.isArray(live?.substitutions) && live.substitutions.length > 0 ? live.substitutions : base?.substitutions,
     statistics: Array.isArray(live?.statistics) && live.statistics.length > 0 ? live.statistics : base?.statistics,
@@ -1222,7 +1230,7 @@ async function buildFixtureDetailsMap(fixtures: any[]) {
         details.set(fixtureId, {
           playerStats: normalizeFixturePlayerStats(detail),
           lineup: detail.lineup || null,
-          goalscorer: Array.isArray(detail.goalscorer) ? detail.goalscorer : [],
+          goalscorer: getGoalscorers(detail),
           cards: Array.isArray(detail.cards) ? detail.cards : [],
           substitutions: Array.isArray(detail.substitutions) ? detail.substitutions : [],
         })
@@ -1521,6 +1529,8 @@ async function shouldRefreshFixtureCache(seasonValue?: string) {
 }
 
 let topScorersCache: { at: number; rows: any[] } | null = null
+// Assists and penalties per player from the same match count, for the player leaderboards.
+let topScorersAssists: Array<{ id: string; goals: number; assists: number; penalties: number; teamId: string; teamName: string }> = []
 
 export const footballService = {
   async getFixtures(params?: FixtureQueryParams) {
@@ -1815,47 +1825,71 @@ export const footballService = {
   },
   async getTopScorers() {
     if (topScorersCache && Date.now() - topScorersCache.at < 10 * 60 * 1000) return topScorersCache.rows
-    const rows = await fetchAllSportsApi({ met: "Topscorers", leagueId: DEFAULT_LEAGUE_ID })
-    // The provider returns several ranked blocks (each restarting at place 1); a short leftover
-    // block from an older table can come first, so use the largest block.
-    const blocks: any[][] = []
-    for (const row of Array.isArray(rows) ? rows : []) {
-      if (Number(row?.player_place) === 1 || !blocks.length) blocks.push([])
-      blocks[blocks.length - 1].push(row)
+    // Counted from this season's finished matches. The provider's Topscorers call mixes last
+    // season's table into the same response (e.g. players who have not played this season),
+    // so it is not used.
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Bangkok" }).format(new Date())
+    const fixtures = await fetchAllSportsApi({ met: "Fixtures", leagueId: DEFAULT_LEAGUE_ID, from: CURRENT_SEASON_START, to: today })
+    const tally = new Map<string, { id: string; name: string; teamId: string; teamName: string; goals: number; assists: number; penalties: number }>()
+    const credit = (id: string, name: string, teamId: string, teamName: string) => {
+      const key = id || name
+      const entry = tally.get(key) || { id: key, name, teamId, teamName, goals: 0, assists: 0, penalties: 0 }
+      tally.set(key, entry)
+      return entry
     }
-    const table = blocks.sort((left, right) => right.length - left.length)[0] || []
-    const scorers = table
+    for (const fixture of Array.isArray(fixtures) ? fixtures : []) {
+      if (String(fixture?.event_status || "") !== "Finished") continue
+      for (const goal of getGoalscorers(fixture)) {
+        for (const side of ["home", "away"] as const) {
+          const scorer = String(goal?.[`${side}_scorer`] || "").trim()
+          if (!scorer || /\(o\.g\.\)/i.test(scorer)) continue
+          const teamId = String(fixture[`event_${side}_team_key`] || "")
+          const teamName = String(fixture[`event_${side}_team`] || "")
+          const entry = credit(String(goal[`${side}_scorer_id`] || ""), scorer, teamId, teamName)
+          entry.goals += 1
+          if (String(goal.info || "").toLowerCase() === "penalty") entry.penalties += 1
+          const assist = String(goal?.[`${side}_assist`] || "").trim()
+          if (assist) credit(String(goal[`${side}_assist_id`] || ""), assist, teamId, teamName).assists += 1
+        }
+      }
+    }
+    const scorers = Array.from(tally.values())
+      .filter((row) => row.goals > 0)
       .map((row) => ({
-        id: String(row.player_key || ""),
-        name: String(row.player_name || ""),
-        teamId: String(row.team_key || ""),
-        teamName: String(row.team_name || ""),
-        teamNameThai: String(row.team_name || ""),
-        goals: Number(row.goals) || 0,
-        assists: Number(row.assists) || 0,
+        ...row,
+        teamNameThai: teamNameTh(row.teamId, row.teamName),
         photo: "",
-        teamLogo: "",
+        teamLogo: resolveTeamLogo(row.teamId, ""),
       }))
-      .filter((row) => row.name && row.goals > 0)
-      .sort((left, right) => right.goals - left.goals)
+      .sort((left, right) => right.goals - left.goals || left.penalties - right.penalties || right.assists - left.assists || left.name.localeCompare(right.name))
+    topScorersAssists = Array.from(tally.values())
     topScorersCache = { at: Date.now(), rows: scorers }
     return scorers
   },
   async getTopAssists() {
     return []
   },
+  // Goals, assists and penalties for every player who scored or assisted this season.
+  async getSeasonGoalInvolvements() {
+    await this.getTopScorers()
+    return topScorersAssists
+  },
+  // Every Premier League squad with per-player season stats, straight from the provider.
+  async getLeagueSquadsRaw(): Promise<any[]> {
+    const rows = await fetchAllSportsApi({ met: "Teams", leagueId: DEFAULT_LEAGUE_ID })
+    return Array.isArray(rows) ? rows : []
+  },
+  async getPlayerRowsRaw(id: string): Promise<any[]> {
+    const rows = await fetchAllSportsApi({ met: "Players", playerId: id })
+    return Array.isArray(rows) ? rows : []
+  },
   async getCleanSheets() {
-    return []
+    const { getTeamCleanSheets } = await import("@/lib/server/player-leaderboards")
+    return getTeamCleanSheets()
   },
   async getPlayerStatsSummary() {
-    return {
-      goals: [],
-      assists: [],
-      shots: [],
-      yellowCards: [],
-      penalties: [],
-      appearances: [],
-    }
+    const { getPlayerLeaderboards } = await import("@/lib/server/player-leaderboards")
+    return getPlayerLeaderboards()
   },
   async getPlayerDetails(id: string, options?: { season?: string }) {
     const season = getPremierLeagueSeasonByLabel(options?.season)
@@ -1864,18 +1898,55 @@ export const footballService = {
       playerId: id,
     })
 
-    const player = Array.isArray(result) ? result[0] : null
-    if (!player) {
+    const rows: any[] = Array.isArray(result) ? result : []
+    if (!rows.length) {
       return { data: null, source: "allsportsapi" }
     }
 
+    // The provider returns one row per team the player plays for (national team rows first,
+    // and the club row sometimes without a team_name). Use the Premier League club row.
+    const [standings, scorers] = await Promise.all([
+      this.getStandings().catch(() => [] as any[]),
+      this.getTopScorers().catch(() => [] as any[]),
+    ])
+    const leagueTeams = new Map<string, any>(standings.map((row: any) => [String(row.team?.id || ""), row]))
+    const byMatches = [...rows].sort((left, right) => toNumber(right.player_match_played) - toNumber(left.player_match_played))
+    const player = rows.find((row) => leagueTeams.has(String(row.team_key))) || byMatches[0]
+    const nationalRow = rows.find((row) => row !== player && !leagueTeams.has(String(row.team_key)) && toNumber(row.player_match_played) > 0)
     const mappedPlayer = mapPlayerDetails(player)
+    // The scorers table is updated sooner than squad stats (goals, and the club after a transfer).
+    const scorer = scorers.find((row: any) => String(row.id) === mappedPlayer.id)
+    const standing = leagueTeams.get(String(scorer?.teamId || "")) || leagueTeams.get(String(player.team_key))
+    const scorerGoals = Number(scorer?.goals || 0)
+    mappedPlayer.statistics.goals.total = Math.max(mappedPlayer.statistics.goals.total, scorerGoals)
+    // Blank provider fields mean "not tracked", not zero.
+    mappedPlayer.statistics.shots.total = toNullableNumber(player.player_shots_total) as number
+    mappedPlayer.statistics.passes.key = toNullableNumber(player.player_key_passes) as number
+    if (standing) {
+      mappedPlayer.team = {
+        id: String(standing.team.id),
+        name: String(standing.team.name || player.team_name || ""),
+        logo: resolveTeamLogo(standing.team.id, standing.team.logo),
+      }
+    }
     const seasonMeta = buildSeasonStatusFromPlayerApiFallback(season, player)
+    if (seasonMeta.seasonStats) seasonMeta.seasonStats.goals = mappedPlayer.statistics.goals.total
 
     return {
       data: {
         ...mappedPlayer,
         statistics: mappedPlayer.statistics,
+        nameTh: (await getThaiPlayerNames([mappedPlayer.name]).catch(() => ({}) as Record<string, string>))[mappedPlayer.name] || "",
+        teamNameTh: teamNameTh(mappedPlayer.team.id, mappedPlayer.team.name),
+        teamRank: standing ? Number(standing.rank) || null : null,
+        nationalTeam: nationalRow
+          ? {
+              name: String(nationalRow.team_name || ""),
+              appearances: toNumber(nationalRow.player_match_played),
+              goals: toNumber(nationalRow.player_goals),
+              assists: toNumber(nationalRow.player_assists),
+            }
+          : null,
         season: seasonMeta.season,
         seasonStatus: seasonMeta.seasonStatus,
         seasonStats: seasonMeta.seasonStats,
