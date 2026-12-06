@@ -26,7 +26,7 @@ const sitemapGroups = [
       { href: "/heatmap", label: "Heat Map", description: "ดู heatmap และจุดเคลื่อนไหวในสนาม" },
       { href: "/games", label: "เกมและกิจกรรม", description: "โหมดทายผล ควิซ และเกมฟุตบอล" },
       { href: "/worldcup-2026", label: "World Cup 2026", description: "คอนเทนต์พิเศษทัวร์นาเมนต์ระดับโลก" },
-      { href: "/ai-football-live", label: "AI Snapshot", description: "หน้าโปรดลอง snapshot จาก IntelSphere" },
+      { href: "/ai-football-live", label: "AI Snapshot", description: "AI สรุปภาพรวมลีกจากสถิติจริง" },
     ],
   },
   {
