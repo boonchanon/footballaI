@@ -1,36 +1,15 @@
 import { NextResponse } from "next/server"
 
-import { generatePremierLeagueAiSnapshot } from "@/lib/server/premier-league-sync"
+import { getLeagueSnapshot } from "@/lib/server/ai-snapshot"
 
-export const revalidate = 1800
+export const dynamic = "force-dynamic"
+export const maxDuration = 120
 
-export async function GET(request: Request) {
-  const { searchParams } = new URL(request.url)
-  const section = searchParams.get("section") || "all"
-
+// League-wide AI Snapshot built from our own standings/results/predictions (see lib/server/ai-snapshot.ts).
+export async function GET() {
   try {
-    const snapshot = await generatePremierLeagueAiSnapshot(section)
-
-    return NextResponse.json({
-      source: "intelsphere-ai-snapshot",
-      section,
-      ...snapshot,
-    })
+    return NextResponse.json(await getLeagueSnapshot())
   } catch (error) {
-    return NextResponse.json(
-      {
-        source: "intelsphere-ai-snapshot",
-        section,
-        error: error instanceof Error ? error.message : "Failed to build AI snapshot.",
-        generatedAt: new Date().toISOString(),
-        standings: [],
-        fixtures: [],
-        topScorers: [],
-        topAssists: [],
-        cleanSheets: [],
-        sources: [],
-      },
-      { status: 500 },
-    )
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Failed to build AI snapshot." }, { status: 500 })
   }
 }

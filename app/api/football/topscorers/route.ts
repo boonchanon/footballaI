@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server"
 
+import { getPlayerLeaderboards } from "@/lib/server/player-leaderboards"
+import { getThaiPlayerNames } from "@/lib/server/player-names-th"
+import { resolveTeamLogo } from "@/lib/team-logos"
+
 import { footballService } from "../service"
 
 const playerPhotoOverrides: Record<string, string> = {
@@ -19,12 +23,23 @@ function resolvePlayerPhoto(playerId?: string, fallbackPhoto?: string) {
 
 export async function GET() {
   try {
-    const scorers = await footballService.getTopScorers()
+    const raw = await footballService.getTopScorers()
+    // Match events only carry short names ("E. Haaland"); the leaderboards know full names and photos.
+    const boards = await getPlayerLeaderboards().catch(() => null)
+    const known = new Map(Object.values(boards || {}).flat().map((entry) => [entry.id, entry]))
+    const scorers = raw.map((item: any) => {
+      const entry = known.get(String(item.id))
+      return entry ? { ...item, name: entry.name, photo: entry.photo || item.photo } : item
+    })
+    const thaiNames = await getThaiPlayerNames(scorers.slice(0, 20).map((item: any) => String(item.name || ""))).catch(
+      () => ({}) as Record<string, string>,
+    )
 
     const formattedScorers = scorers.slice(0, 20).map((item: any) => {
       const id = String(item.id || "")
 
       return {
+        teamName: String(item.teamName || ""),
         player: {
           id,
           name: item.name || "",
@@ -37,7 +52,7 @@ export async function GET() {
             team: {
               id: "",
               name: item.teamNameThai || item.teamName || "",
-              logo: item.teamLogo || "",
+              logo: item.teamLogo || resolveTeamLogo(item.teamId, ""),
             },
             games: {
               appearences: 0,
@@ -58,9 +73,10 @@ export async function GET() {
       players: formattedScorers.map((item: any) => ({
         id: item.player.id,
         name: item.player.name,
+        nameTh: thaiNames[item.player.name] || "",
         photo: item.player.photo,
         goals: item.statistics[0]?.goals?.total || 0,
-        teamName: item.statistics[0]?.team?.name || "",
+        teamName: item.teamName,
         teamNameThai: item.statistics[0]?.team?.name || "",
         teamLogo: item.statistics[0]?.team?.logo || "",
       })),

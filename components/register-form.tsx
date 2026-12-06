@@ -116,7 +116,8 @@ export function RegisterForm() {
         title: "สมัครสมาชิกสำเร็จ",
         description: "บัญชี FootballAI ของคุณพร้อมใช้งานแล้ว",
       })
-      router.push("/profile")
+      const next = new URLSearchParams(window.location.search).get("next") || ""
+      router.push(next.startsWith("/") && !next.startsWith("//") ? next : "/profile")
     } catch (error) {
       const message = error instanceof Error ? error.message : "เกิดข้อผิดพลาดบางอย่าง"
       toast({

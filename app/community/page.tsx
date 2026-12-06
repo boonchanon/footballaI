@@ -5,6 +5,7 @@ import Image from "next/image"
 import Link from "next/link"
 import useSWR from "swr"
 import {
+  BarChart3,
   Bell,
   Bookmark,
   Clock,
@@ -50,6 +51,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { requestLogin, requestLoginFor } from "@/components/login-prompt"
 import { useToast } from "@/hooks/use-toast"
 import { fetchJson } from "@/lib/api-client"
 import { useAuthSession } from "@/hooks/use-auth-session"
@@ -58,7 +60,9 @@ import { COMMUNITY_FEED_UI_TEXT, COMMUNITY_FEED_UI_TOKENS, deriveCommunityTrendi
 import { copyText, isSecureBrowserContext } from "@/lib/browser"
 import {
   CommunityHighlightCard,
+  CommunityHighlightsPanel,
   CommunityHotMatches,
+  CommunityNewsPanel,
   PremierLeagueShortsStories,
   ReactionButton,
   TeamCrest,
@@ -373,6 +377,39 @@ type CommunityNotificationItem = {
   } | null
 }
 
+// Excerpt without the "ลิงก์อ้างอิง: <url>" line and bare URLs (the link card already shows the
+// source), and without text that only repeats the title or the shared article's title.
+function cleanExcerpt(post: CommunityPost) {
+  const text = String(post.excerpt || "")
+    .replace(/ลิงก์อ้างอิง\s*:?\s*\S*/g, "")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/(\.\.\.|…)$/, "")
+    .trim()
+  const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "")
+  const body = normalize(text)
+  if (!body) return ""
+  for (const other of [post.title, post.sharedItem?.title]) {
+    const candidate = normalize(String(other || "").replace(/^ชวนคุย\s*:\s*/, ""))
+    if (candidate && (candidate === body || candidate.startsWith(body) || body.startsWith(candidate))) return ""
+  }
+  return text
+}
+
+function hostOf(url: string) {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "")
+  } catch {
+    return ""
+  }
+}
+
+function splitTitle(title: string) {
+  const match = /^ชวนคุย\s*:\s*/.exec(title)
+  return match ? { tag: "ชวนคุย", text: title.slice(match[0].length) } : { tag: "", text: title }
+}
+
 function getRepostReference(post: CommunityPost) {
   if (post.sharedItem?.type === "post" && post.sharedItem.postId) {
     return post.sharedItem.postId
@@ -630,11 +667,7 @@ export default function CommunityPage() {
     logout()
     if (!authErrorNotifiedRef.current) {
       authErrorNotifiedRef.current = true
-      toast({
-        title: "เซสชันหมดอายุหรือยังไม่ได้เข้าสู่ระบบ",
-        description,
-        variant: "destructive",
-      })
+      requestLogin({ title: "เซสชันหมดอายุ", description: "กรุณาเข้าสู่ระบบอีกครั้งเพื่อใช้งานต่อ" })
     }
     return true
   }
@@ -1135,7 +1168,7 @@ export default function CommunityPage() {
 
   function requireLogin(description: string) {
     if (token) return true
-    toast({ title: "ต้องเข้าสู่ระบบก่อน", description, variant: "destructive" })
+    requestLoginFor(description)
     return false
   }
 
@@ -2405,7 +2438,7 @@ export default function CommunityPage() {
   }
 
   function openRepostComposer(post: CommunityPost) {
-    if (!requireLogin("กรุณาเข้าสู่ระบบก่อน repost")) return
+    if (!requireLogin("กรุณาเข้าสู่ระบบเพื่อรีโพสต์")) return
     setRepostTarget(post)
     setRepostDraft("")
   }
@@ -2452,7 +2485,7 @@ export default function CommunityPage() {
   }
 
   async function submitRepost(post: CommunityPost, caption?: string) {
-    if (!requireLogin("กรุณาเข้าสู่ระบบก่อน repost")) return
+    if (!requireLogin("กรุณาเข้าสู่ระบบเพื่อรีโพสต์")) return
     try {
       const referenceId = getRepostReference(post)
       setSharingFeedPostId(post.id)
@@ -3548,8 +3581,10 @@ export default function CommunityPage() {
           <main className="min-w-0 space-y-3.5">
             <header className="grid gap-3 lg:grid-cols-[minmax(240px,1fr)_minmax(280px,460px)_auto] lg:items-center">
               <div className="min-w-0 flex-1">
-                <h1 className="whitespace-nowrap text-2xl font-black tracking-tight text-foreground sm:text-[28px]">COMMUNITY FEED</h1>
-                <p className="mt-1 truncate text-sm text-muted-foreground">ดูว่าคนฟุตบอลกำลังพูดอะไร แชร์มุมมอง และคุยกับแฟนบอลด้วยกัน</p>
+                <h1 className="text-2xl font-display leading-tight text-foreground sm:text-[30px]">
+                  คอมมูนิตี้ <span className="text-primary">แฟนบอล</span>
+                </h1>
+                <p className="mt-0.5 text-sm text-muted-foreground">แชร์มุมมอง คุยเรื่องบอล และเชียร์ไปด้วยกัน</p>
               </div>
               <div className="relative w-full">
                 <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -3576,8 +3611,6 @@ export default function CommunityPage() {
               </div>
             </header>
 
-            <CommunityHotMatches fixtures={liveFixtures} onRequireLogin={() => requireLogin("เข้าสู่ระบบเพื่อร่วมโหวต")} />
-
             <Card className={communityPanelClass}>
               <CardContent className="p-3 sm:p-4">
                 <div className="flex gap-3 overflow-x-auto pb-1">
@@ -3603,8 +3636,8 @@ export default function CommunityPage() {
                         <div className="relative h-full w-full overflow-hidden rounded-full">
                           {storyIsVideo(group.stories[group.stories.length - 1]) ? (
                             storyNeedsProtectedPreview(group.stories[group.stories.length - 1]) ? (
-                              <div className="flex h-full w-full items-center justify-center bg-black/30 text-[10px] text-white/60">
-                                Loading
+                              <div className="flex h-full w-full items-center justify-center bg-muted">
+                                <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
                               </div>
                             ) : (
                               getStoryGroupVideo(group) ? (
@@ -3661,11 +3694,11 @@ export default function CommunityPage() {
                 </div>
 
                 <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3 text-sm text-muted-foreground">
-                  <button type="button" onClick={() => openComposer("image")} className="inline-flex items-center gap-2 rounded-[12px] px-2 py-1 transition hover:bg-accent-soft">
+                  <button type="button" onClick={() => openComposer("image")} className="inline-flex min-h-9 items-center gap-2 rounded-[10px] px-2.5 py-1.5 font-medium transition hover:bg-accent-soft">
                     <ImagePlus className="h-4 w-4 text-primary" />
                     รูปภาพ
                   </button>
-                  <button type="button" onClick={() => openComposer("video")} className="inline-flex items-center gap-2 rounded-[12px] px-2 py-1 transition hover:bg-accent-soft">
+                  <button type="button" onClick={() => openComposer("video")} className="inline-flex min-h-9 items-center gap-2 rounded-[10px] px-2.5 py-1.5 font-medium transition hover:bg-accent-soft">
                     <Upload className="h-4 w-4 text-primary" />
                     วิดีโอ
                   </button>
@@ -3675,22 +3708,22 @@ export default function CommunityPage() {
                       setShowCreatePost(true)
                       openPollBuilder()
                     }}
-                    className="inline-flex items-center gap-2 rounded-[12px] px-2 py-1 transition hover:bg-accent-soft"
+                    className="inline-flex min-h-9 items-center gap-2 rounded-[10px] px-2.5 py-1.5 font-medium transition hover:bg-accent-soft"
                   >
-                    <Bell className="h-4 w-4 text-primary" />
-                    Poll
+                    <BarChart3 className="h-4 w-4 text-primary" />
+                    โพล
                   </button>
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <button type="button" className="ml-auto inline-flex items-center gap-2 rounded-[12px] px-2 py-1 text-sm text-muted-foreground transition hover:bg-accent-soft">
                         <Users className="h-4 w-4" />
-                        {visibility === "friends" ? "Friends" : "Public"}
+                        {visibility === "friends" ? "เฉพาะเพื่อน" : "สาธารณะ"}
                       </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-44">
                       <DropdownMenuRadioGroup value={visibility} onValueChange={(value) => setVisibility(value === "friends" ? "friends" : "public")}>
-                        <DropdownMenuRadioItem value="public">Public</DropdownMenuRadioItem>
-                        <DropdownMenuRadioItem value="friends">Friends</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="public">สาธารณะ</DropdownMenuRadioItem>
+                        <DropdownMenuRadioItem value="friends">เฉพาะเพื่อน</DropdownMenuRadioItem>
                       </DropdownMenuRadioGroup>
                     </DropdownMenuContent>
                   </DropdownMenu>
@@ -3743,7 +3776,7 @@ export default function CommunityPage() {
                       )}
                     >
                       <ImagePlus className="h-4 w-4" />
-                      Image
+                      รูปภาพ
                     </button>
                     <button
                       type="button"
@@ -3754,7 +3787,7 @@ export default function CommunityPage() {
                       )}
                     >
                       <Upload className="h-4 w-4" />
-                      Video
+                      วิดีโอ
                     </button>
                     <button
                       type="button"
@@ -3764,12 +3797,12 @@ export default function CommunityPage() {
                         pollQuestion.trim() ? "border-primary/40 bg-primary/10 text-primary" : "border-border text-muted-foreground hover:bg-accent-soft",
                       )}
                     >
-                      <Bell className="h-4 w-4" />
-                      Poll
+                      <BarChart3 className="h-4 w-4" />
+                      โพล
                     </button>
                     <div className="ml-auto inline-flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1.5 text-sm text-muted-foreground">
                       <Users className="h-4 w-4" />
-                      {visibility === "friends" ? "Friends" : "Public"}
+                      {visibility === "friends" ? "เฉพาะเพื่อน" : "สาธารณะ"}
                     </div>
                   </div>
                   <Input placeholder="หัวข้อโพสต์" value={title} onChange={(event) => setTitle(event.target.value)} className="rounded-2xl border-border bg-input-background shadow-none" />
@@ -3798,7 +3831,7 @@ export default function CommunityPage() {
                     {showAdvancedContext ? (
                       <div className="space-y-4 border-t border-border p-4">
                         <div>
-                          <p className="mb-2 text-xs font-medium uppercase tracking-[0.16em] text-muted-foreground">Category</p>
+                          <p className="mb-2 text-xs font-medium text-muted-foreground">หมวดหมู่</p>
                           <div className="flex flex-wrap gap-2">
                             {categories.slice(1).map((item) => (
                               <button
@@ -3836,6 +3869,8 @@ export default function CommunityPage() {
                 </CardContent>
               </Card>
             ) : null}
+
+            <CommunityHotMatches fixtures={liveFixtures} onRequireLogin={() => requireLogin("เข้าสู่ระบบเพื่อร่วมโหวต")} />
 
             <div className="flex items-center gap-2 border-b border-border px-1">
               <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
@@ -3930,7 +3965,8 @@ export default function CommunityPage() {
                 const postReactions = topReactions(post.reactions)
                 const isSaved = savedPostIds.has(post.id)
                 const postImages = getPostImages(post)
-                const cover = postImages[0] || ""
+                // A shared article's picture is often saved as the post image too; show it once.
+                const cover = postImages[0] && postImages[0] !== post.sharedItem?.image ? postImages[0] : ""
                 const video = post.videos?.[0] || ""
                 const referenceId = getRepostReference(post)
                 const isReposted = repostedReferenceIds.has(referenceId)
@@ -3951,26 +3987,32 @@ export default function CommunityPage() {
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-3">
                             <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <Link href={`/community/friends/${post.author.id}`} className="text-[15px] font-semibold text-foreground">{post.author.name}</Link>
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                <Link href={`/community/friends/${post.author.id}`} className="text-[15px] font-semibold text-foreground hover:underline">{post.author.name}</Link>
+                                {(post.author.fanProfile?.badges || []).filter(Boolean).slice(0, 1).map((badge) => (
+                                  <span key={badge!.id} className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary" title={badge!.description}>
+                                    {badge!.label}
+                                  </span>
+                                ))}
+                              </div>
+                              <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
                                 {authorTeam ? (
-                                  <span className="inline-flex items-center gap-1 rounded-full border border-border bg-background/60 py-0.5 pl-0.5 pr-2 text-[10px] font-semibold text-muted-foreground" title={`แฟน ${authorTeam.name}`}>
-                                    <TeamCrest src={authorTeam.logo} name={authorTeam.name} className="h-4 w-4 border-0 p-0" />
-                                    <span className="hidden sm:inline">{authorTeam.name}</span>
+                                  <span className="inline-flex items-center gap-1" title={`แฟน ${authorTeam.name}`}>
+                                    <TeamCrest src={authorTeam.logo} name={authorTeam.name} className="h-3.5 w-3.5 border-0 p-0" />
+                                    {authorTeam.name}
+                                    <span aria-hidden>·</span>
                                   </span>
                                 ) : null}
-                                {(post.author.fanProfile?.badges || []).slice(0, 2).map((badge) =>
-                                  badge ? (
-                                    <Badge key={badge.id} className="rounded-full bg-primary/10 px-2 py-0.5 text-[10px] text-primary hover:bg-primary/10">
-                                      {badge.label}
-                                    </Badge>
-                                  ) : null,
-                                )}
-                                <span className="text-xs text-muted-foreground">{post.timeAgo}</span>
-                                <Badge variant="outline" className="rounded-full border-white/10 px-2 py-0.5 text-[10px] text-muted-foreground">{post.categoryLabel}</Badge>
-                              </div>
+                                <span>{post.timeAgo}</span>
+                                {post.categoryLabel ? (
+                                  <>
+                                    <span aria-hidden>·</span>
+                                    <span>{post.categoryLabel}</span>
+                                  </>
+                                ) : null}
+                              </p>
                               {post.sharedItem?.type === "post" ? (
-                                <p className="mt-1 text-[11px] font-medium uppercase tracking-[0.12em] text-primary">reposted by {post.author.name}</p>
+                                <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-primary"><Repeat2 className="h-3 w-3" />รีโพสต์</p>
                               ) : null}
                             </div>
                             <DropdownMenu>
@@ -4039,7 +4081,14 @@ export default function CommunityPage() {
                           </div>
 
                           <Link href={`/community/${post.id}`} className="mt-3 block">
-                            <h3 className="text-[15px] font-semibold leading-snug text-foreground transition-colors hover:text-primary sm:text-base">{post.title}</h3>
+                            <h3 className="text-[15px] font-semibold leading-snug text-foreground transition-colors hover:text-primary sm:text-base">
+                              {splitTitle(post.title).tag ? (
+                                <span className="mr-1.5 inline-flex -translate-y-px rounded-md bg-primary/10 px-1.5 py-0.5 align-middle text-[11px] font-bold text-primary">
+                                  {splitTitle(post.title).tag}
+                                </span>
+                              ) : null}
+                              {splitTitle(post.title).text}
+                            </h3>
                           </Link>
                           {(post.isEdited || post.hasPendingRevision) ? (
                             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -4055,7 +4104,9 @@ export default function CommunityPage() {
                               ) : null}
                             </div>
                           ) : null}
-                          <p className="mt-2 line-clamp-3 text-sm leading-6 text-muted-foreground sm:text-[15px]">{post.excerpt}</p>
+                          {cleanExcerpt(post) ? (
+                            <p className="mt-1.5 line-clamp-3 text-sm leading-6 text-muted-foreground">{cleanExcerpt(post)}</p>
+                          ) : null}
 
                           {post.matchId && post.matchContext ? (() => {
                             const context = post.matchContext
@@ -4112,33 +4163,53 @@ export default function CommunityPage() {
                             )
                           })() : null}
 
-                          {post.sharedItem?.title ? (
-                            <a href={post.sharedItem.url} target="_blank" rel="noopener noreferrer" className="mt-3 flex items-center gap-3 rounded-[12px] border border-white/10 bg-background/40 p-3 transition hover:bg-background/70">
-                              {post.sharedItem.image ? (
-                                <div className="relative h-14 w-20 overflow-hidden rounded-xl sm:h-16 sm:w-24">
-                                  <Image src={post.sharedItem.image} alt={post.sharedItem.title} fill className="object-cover" unoptimized />
-                                </div>
-                              ) : null}
-                              <div className="min-w-0">
-                                <p className="text-[11px] text-muted-foreground">
-                                  {post.sharedItem.type === "post" ? `Reposted from ${post.sharedItem.source || "community"}` : post.sharedItem.source || "Shared article"}
-                                </p>
-                                <p className="line-clamp-2 text-sm font-medium text-foreground">{post.sharedItem.title}</p>
-                                <p className="mt-1 truncate text-[11px] text-muted-foreground">{post.sharedItem.url}</p>
-                              </div>
-                            </a>
-                          ) : null}
+                          {post.sharedItem?.title ? (() => {
+                            const shared = post.sharedItem
+                            const isRepost = shared.type === "post"
+                            const source = isRepost ? `รีโพสต์จาก ${shared.source || "คอมมูนิตี้"}` : shared.source || hostOf(shared.url) || "บทความ"
+                            const sameTitle = splitTitle(post.title).text.trim() === shared.title.trim()
+                            return (
+                              <a
+                                href={shared.url}
+                                target={isRepost ? undefined : "_blank"}
+                                rel="noopener noreferrer"
+                                className="group mt-3 flex items-center gap-3 overflow-hidden rounded-[14px] border border-border bg-background/40 p-2.5 pr-3.5 transition hover:border-primary/40 hover:bg-background/70"
+                              >
+                                {shared.image ? (
+                                  <span className="relative h-[72px] w-28 shrink-0 overflow-hidden rounded-[10px] bg-muted sm:h-20 sm:w-32">
+                                    <Image src={shared.image} alt={shared.title} fill className="object-cover transition duration-300 group-hover:scale-105" unoptimized />
+                                  </span>
+                                ) : null}
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{source}</span>
+                                  {!sameTitle || isRepost ? (
+                                    <span className="mt-0.5 line-clamp-2 text-sm font-semibold leading-snug text-foreground">
+                                      {sameTitle ? "ดูโพสต์ต้นฉบับ" : shared.title}
+                                    </span>
+                                  ) : null}
+                                  {!isRepost ? (
+                                    <span className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-primary">
+                                      อ่านบทความ
+                                      <ExternalLink className="h-3 w-3" />
+                                    </span>
+                                  ) : null}
+                                </span>
+                              </a>
+                            )
+                          })() : null}
 
                           {cover ? (
-                            <div className="relative mt-3 aspect-[16/9] overflow-hidden rounded-[12px] bg-background/70">
-                              <Image src={cover} alt={post.title} fill className="object-cover" unoptimized />
-                              <div className="absolute left-3 top-3">
-                                <Badge className="rounded-full bg-background/90 px-2 py-1 text-[11px] text-foreground shadow-sm hover:bg-background/90">
-                                  <ImagePlus className="mr-1 h-3 w-3" />
-                                  {postImages.length || 1} รูป
-                                </Badge>
-                              </div>
-                            </div>
+                            <Link href={`/community/${post.id}`} className="relative mt-3 block aspect-[16/9] max-h-[340px] w-full overflow-hidden rounded-[12px] bg-muted">
+                              {/* Whole picture, never cropped; a blurred copy fills the sides. */}
+                              <Image src={cover} alt="" aria-hidden fill className="scale-110 object-cover opacity-60 blur-2xl" unoptimized />
+                              <Image src={cover} alt={post.title} fill className="object-contain" unoptimized />
+                              {postImages.length > 1 ? (
+                                <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-black/60 px-2 py-1 text-[11px] font-medium text-white">
+                                  <ImagePlus className="h-3 w-3" />
+                                  {postImages.length} รูป
+                                </span>
+                              ) : null}
+                            </Link>
                           ) : null}
 
                           {video ? (
@@ -4261,23 +4332,16 @@ export default function CommunityPage() {
                             </DropdownMenu>
                           </div>
 
-                          <div className="mt-4 flex items-center gap-3 rounded-full bg-background/70 px-3 py-2">
-                            <Avatar className="h-8 w-8 border border-white/10">
-                              <AvatarImage src={getSafeAvatarSrc(user?.avatar)} />
-                              <AvatarFallback>{user?.name?.charAt(0) || "F"}</AvatarFallback>
-                            </Avatar>
-                            <Link href={`/community/${post.id}`} className="text-sm text-muted-foreground transition hover:text-foreground">
-                              เขียนความคิดเห็น...
-                            </Link>
-                            <Link href={`/community/${post.id}`} className="ml-auto text-xs font-medium text-primary hover:text-primary">
-                              อ่านต่อ
-                            </Link>
-                          </div>
                         </div>
                       </div>
                     </CardContent>
                   </Card>
-                  {feedHighlight ? <CommunityHighlightCard item={feedHighlight} fixtures={liveFixtures} /> : null}
+                  {/* On wide screens the highlights live in the right column instead. */}
+                  {feedHighlight ? (
+                    <div className="xl:hidden">
+                      <CommunityHighlightCard item={feedHighlight} fixtures={liveFixtures} />
+                    </div>
+                  ) : null}
                   </Fragment>
                 )
               })}
@@ -4333,7 +4397,12 @@ export default function CommunityPage() {
                     </div>
                   ))
                 ) : (
-                  <p className="text-sm text-muted-foreground">วันนี้ยังไม่มี activity ใหม่</p>
+                  <div className="flex items-center gap-3 rounded-[12px] bg-muted/60 px-3 py-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                      <Bell className="h-4 w-4" />
+                    </span>
+                    <p className="text-xs leading-5 text-muted-foreground">ยังไม่มีความเคลื่อนไหวใหม่ เมื่อมีคนกดถูกใจหรือคอมเมนต์โพสต์ของคุณ จะขึ้นที่นี่</p>
+                  </div>
                 )}
               </CardContent>
             </Card>
@@ -4361,7 +4430,7 @@ export default function CommunityPage() {
                         </Avatar>
                         <div className="min-w-0">
                           <p className="truncate text-sm font-semibold text-foreground">{person.name}</p>
-                          <p className="truncate text-xs text-muted-foreground">{person.favoriteTeam || person.bio || "Suggested for you"}</p>
+                          <p className="truncate text-xs text-muted-foreground">{person.favoriteTeam || person.bio || "แนะนำสำหรับคุณ"}</p>
                         </div>
                       </Link>
                       <Button
@@ -4376,7 +4445,7 @@ export default function CommunityPage() {
                     </div>
                   ))
                 ) : (
-                  <p className="text-sm text-muted-foreground">ยังไม่มีคนแนะนำเพิ่ม</p>
+                  <p className="text-xs text-muted-foreground">ค้นหาชื่อเพื่อนแฟนบอลด้านบน หรือ <Link href="/community/people" className="font-semibold text-primary hover:underline">ดูคนทั้งหมด</Link></p>
                 )}
               </CardContent>
             </Card>
@@ -4403,22 +4472,26 @@ export default function CommunityPage() {
 
             <Card className={communityPanelClass}>
               <CardHeader className="px-4 pb-2 pt-4">
-                <CardTitle className="text-base text-foreground">สถิติ Community</CardTitle>
+                <CardTitle className="text-base text-foreground">ภาพรวมคอมมูนิตี้</CardTitle>
               </CardHeader>
-              <CardContent className="grid grid-cols-2 gap-2 px-4 pb-4">
+              <CardContent className="grid grid-cols-4 divide-x divide-border px-2 pb-4">
                 {[
-                  { label: "Posts", value: stats.published ?? stats.total ?? 0 },
-                  { label: "Friends", value: friendCount },
-                  { label: "Comments", value: feedCommentCount },
-                  { label: "Polls", value: feedPollCount },
+                  { label: "โพสต์", value: stats.published ?? stats.total ?? 0 },
+                  { label: "เพื่อน", value: friendCount },
+                  { label: "คอมเมนต์", value: feedCommentCount },
+                  { label: "โพล", value: feedPollCount },
                 ].map((item) => (
-                  <div key={item.label} className="rounded-[12px] border border-border bg-muted p-3 text-center">
-                    <p className="text-xl font-black text-primary">{item.value}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{item.label}</p>
+                  <div key={item.label} className="px-1 text-center">
+                    <p className="font-score text-2xl font-semibold leading-none tabular-nums text-foreground">{item.value}</p>
+                    <p className="mt-1 text-[11px] text-muted-foreground">{item.label}</p>
                   </div>
                 ))}
               </CardContent>
             </Card>
+
+            <CommunityHighlightsPanel items={recentHighlights} fixtures={liveFixtures} limit={5} />
+
+            <CommunityNewsPanel limit={5} />
           </aside>
         </div>
     </div>

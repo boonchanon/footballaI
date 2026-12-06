@@ -20,6 +20,7 @@ import {
   Trophy,
 } from "lucide-react"
 
+import { AiStoryCard } from "@/components/ai-snapshot-card"
 import { Footer } from "@/components/footer"
 import { Navigation } from "@/components/navigation"
 import { Badge } from "@/components/ui/badge"
@@ -898,6 +899,10 @@ function OverviewPanel({
   return (
     <div className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0 space-y-3">
+        <AiStoryCard
+          url={`/api/football/ai-snapshot/match/${match.id}`}
+          title={match.status === "finished" ? "AI สรุปหลังเกม" : match.status === "live" ? "AI เล่าเกม" : "AI พรีวิวก่อนเกม"}
+        />
         {match.status === "finished" ? <HighlightCard match={match} /> : null}
 
         <section className="rounded-[14px] border border-border bg-muted/35 p-4">
