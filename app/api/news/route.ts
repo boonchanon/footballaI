@@ -3,6 +3,7 @@ import { NextRequest, NextResponse, after } from "next/server"
 import { formatDateThai, getTimeAgoThai } from "@/lib/sportmonks"
 import { getNewsApiConfig } from "@/lib/server/app-settings"
 import { readLastGood, saveLastGood } from "@/lib/server/last-good-cache"
+import { applyThaiTranslations, localizeArticles, translateAndStore } from "@/lib/server/news-thai"
 
 type NewsCategory = "match" | "transfer" | "preview" | "result" | "general"
 type NewsTopic = "premier-league" | "worldcup"
@@ -573,6 +574,7 @@ function refreshNews(topic: NewsTopic) {
   const running = refreshing.get(topic)
   if (running) return running
   const task = fetchRealNews(topic)
+    .then((articles) => localizeArticles(articles))
     .then(async (articles) => {
       if (articles.length > 0) await saveLastGood(`news:${topic}`, articles)
       return articles
@@ -619,7 +621,14 @@ export async function GET(request: NextRequest) {
     const cached = await readLastGood<NewsArticle[]>(`news:${topic}`)
     if (cached?.value?.length) {
       if (Date.now() - cached.updatedAt.getTime() > NEWS_FRESH_MS) after(() => refreshNews(topic))
-      const articles = sortNews(cached.value.map((article) => ({ ...article, timeAgo: getTimeAgoThai(article.publishedAt) })))
+      // Older batches may still hold half-translated text; fill in full Thai translations.
+      // The first visit after new headlines waits for the AI (a few seconds), later ones are instant.
+      let localized = await applyThaiTranslations(cached.value)
+      if (localized.missing.length) {
+        await Promise.race([translateAndStore(localized.missing), new Promise((resolve) => setTimeout(resolve, 20_000))])
+        localized = await applyThaiTranslations(cached.value)
+      }
+      const articles = sortNews(localized.articles.map((article) => ({ ...article, timeAgo: getTimeAgoThai(article.publishedAt) })))
       const lastUpdated = cached.updatedAt.toISOString()
       return NextResponse.json({
         topic,

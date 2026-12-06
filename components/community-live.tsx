@@ -3,9 +3,10 @@
 import Link from "next/link"
 import { useEffect, useMemo, useRef, useState } from "react"
 import useSWR from "swr"
-import { Flame, Loader2, MessagesSquare, Play, Shield, Trophy } from "lucide-react"
+import { Flame, Loader2, MessagesSquare, Newspaper, Play, Shield, Trophy } from "lucide-react"
 
 import { fetchJson } from "@/lib/api-client"
+import { teamNameTh } from "@/lib/team-names-th"
 import { cn } from "@/lib/utils"
 
 const THAI_TIME_ZONE = "Asia/Bangkok"
@@ -167,7 +168,7 @@ function HotMatchCard({ fixture, now }: { fixture: LiveFixture; now: number }) {
         {(["home", "away"] as const).map((side) => (
           <div key={side} className="flex items-center gap-2">
             <TeamCrest src={fixture.teams[side].logo} name={fixture.teams[side].name} className="h-7 w-7" />
-            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{fixture.teams[side].name}</span>
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">{teamNameTh(fixture.teams[side].id, fixture.teams[side].name)}</span>
             {showScore ? <span className="text-base font-black tabular-nums text-foreground">{fixture.goals[side] ?? 0}</span> : null}
           </div>
         ))}
@@ -210,9 +211,9 @@ function MatchPoll({ fixture, now, onRequireLogin }: { fixture: LiveFixture; now
   }
 
   const options = [
-    { id: "home" as const, label: fixture.teams.home.name, logo: fixture.teams.home.logo },
+    { id: "home" as const, label: teamNameTh(fixture.teams.home.id, fixture.teams.home.name), logo: fixture.teams.home.logo },
     { id: "draw" as const, label: "เสมอ", logo: undefined },
-    { id: "away" as const, label: fixture.teams.away.name, logo: fixture.teams.away.logo },
+    { id: "away" as const, label: teamNameTh(fixture.teams.away.id, fixture.teams.away.name), logo: fixture.teams.away.logo },
   ]
 
   return (
@@ -225,7 +226,7 @@ function MatchPoll({ fixture, now, onRequireLogin }: { fixture: LiveFixture; now
           <div>
             <p className="text-sm font-black text-foreground">โหวตประจำวัน · {relativeDay(fixture.date)}ใครชนะ?</p>
             <p className="text-[11px] text-muted-foreground">
-              {fixture.teams.home.name} vs {fixture.teams.away.name} · {timeFormatter.format(new Date(fixture.date))} น.
+              {teamNameTh(fixture.teams.home.id, fixture.teams.home.name)} vs {teamNameTh(fixture.teams.away.id, fixture.teams.away.name)} · {timeFormatter.format(new Date(fixture.date))} น.
             </p>
           </div>
         </div>
@@ -378,6 +379,203 @@ export function CommunityHighlightCard({ item, fixtures }: { item: HighlightItem
         ) : null}
       </div>
     </div>
+  )
+}
+
+// "[Highlights] Premier League 2026/27 : A vs B (6-12-69)" -> "A vs B"
+function highlightLabel(title: string) {
+  return title
+    .replace(/^\[[^\]]*\]\s*/, "")
+    .replace(/^premier league[^:]*:\s*/i, "")
+    .replace(/\s*\([\d-]+\)\s*$/, "")
+    .trim()
+}
+
+// Sidebar list of recent highlights: one player on top, the rest as rows that switch the player.
+export function CommunityHighlightsPanel({ items, fixtures, limit = 5 }: { items: HighlightItem[]; fixtures: LiveFixture[]; limit?: number }) {
+  const clips = items.slice(0, limit)
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [playing, setPlaying] = useState(false)
+  const active = clips.find((item) => item.video.videoId === activeId) || clips[0]
+  if (!active) return null
+  const fixtureOf = (item: HighlightItem) => fixtures.find((entry) => String(entry.id) === item.matchId)
+  const activeFixture = fixtureOf(active)
+
+  return (
+    <section className="overflow-hidden rounded-[20px] border border-border bg-card shadow-[var(--shadow-surface)]">
+      <header className="flex items-center justify-between gap-2 px-4 pb-2.5 pt-4">
+        <h2 className="inline-flex items-center gap-2 text-base font-semibold text-foreground">
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-red-600 text-white">
+            <Play className="ml-0.5 h-3 w-3 fill-current" />
+          </span>
+          ไฮไลต์ล่าสุด
+        </h2>
+        <span className="text-[11px] text-muted-foreground">{active.video.channelName}</span>
+      </header>
+
+      <div className="relative mx-3 aspect-video overflow-hidden rounded-[14px] bg-black">
+        {playing ? (
+          <iframe
+            key={active.video.videoId}
+            src={`https://www.youtube-nocookie.com/embed/${active.video.videoId}?autoplay=1&rel=0`}
+            title={active.video.title}
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+            allowFullScreen
+            className="absolute inset-0 h-full w-full"
+          />
+        ) : (
+          <button type="button" onClick={() => setPlaying(true)} className="group absolute inset-0" aria-label={`เล่นไฮไลต์ ${highlightLabel(active.video.title)}`}>
+            <img src={`https://i.ytimg.com/vi/${active.video.videoId}/hqdefault.jpg`} alt="" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+            <span className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent" />
+            <span className="absolute inset-0 flex items-center justify-center">
+              <span className="flex h-12 w-12 items-center justify-center rounded-full bg-red-600 text-white shadow-xl transition group-hover:scale-110">
+                <Play className="ml-0.5 h-5 w-5 fill-current" />
+              </span>
+            </span>
+          </button>
+        )}
+      </div>
+
+      <div className="px-4 pt-2.5">
+        {activeFixture ? (
+          <div className="flex items-center gap-2">
+            <TeamCrest src={activeFixture.teams.home.logo} name={activeFixture.teams.home.name} className="h-6 w-6" />
+            <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+              {teamNameTh(activeFixture.teams.home.id, activeFixture.teams.home.name)}
+            </span>
+            <span className="font-score text-lg font-semibold tabular-nums text-foreground">
+              {activeFixture.goals.home ?? "-"}–{activeFixture.goals.away ?? "-"}
+            </span>
+            <span className="min-w-0 flex-1 truncate text-right text-sm font-semibold text-foreground">
+              {teamNameTh(activeFixture.teams.away.id, activeFixture.teams.away.name)}
+            </span>
+            <TeamCrest src={activeFixture.teams.away.logo} name={activeFixture.teams.away.name} className="h-6 w-6" />
+          </div>
+        ) : (
+          <p className="line-clamp-2 text-sm font-semibold text-foreground">{highlightLabel(active.video.title)}</p>
+        )}
+        {activeFixture ? (
+          <div className="mt-1.5 flex items-center justify-between text-[11px]">
+            <Link href={`/community/matches/${activeFixture.id}`} className="inline-flex items-center gap-1 font-semibold text-primary hover:underline">
+              <MessagesSquare className="h-3 w-3" />
+              คุยในห้องแมตช์
+            </Link>
+            <Link href={matchPageHref(activeFixture)} className="text-muted-foreground hover:text-foreground">
+              ดูสถิติแมตช์
+            </Link>
+          </div>
+        ) : null}
+      </div>
+
+      <ul className="mt-2 divide-y divide-border/60 border-t border-border/60">
+        {clips
+          .filter((item) => item !== active)
+          .map((item) => {
+            const fixture = fixtureOf(item)
+            return (
+              <li key={item.video.videoId}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveId(item.video.videoId)
+                    setPlaying(true)
+                  }}
+                  className="group flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-muted/50"
+                >
+                  <span className="relative h-12 w-20 shrink-0 overflow-hidden rounded-[8px] bg-black">
+                    <img src={`https://i.ytimg.com/vi/${item.video.videoId}/mqdefault.jpg`} alt="" loading="lazy" className="h-full w-full object-cover" />
+                    <span className="absolute inset-0 flex items-center justify-center bg-black/20 opacity-0 transition group-hover:opacity-100">
+                      <Play className="h-4 w-4 fill-white text-white" />
+                    </span>
+                  </span>
+                  {fixture ? (
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center gap-1.5">
+                        <TeamCrest src={fixture.teams.home.logo} name={fixture.teams.home.name} className="h-4 w-4 border-0 p-0" />
+                        <span className="font-score text-sm font-semibold tabular-nums text-foreground">
+                          {fixture.goals.home ?? "-"}–{fixture.goals.away ?? "-"}
+                        </span>
+                        <TeamCrest src={fixture.teams.away.logo} name={fixture.teams.away.name} className="h-4 w-4 border-0 p-0" />
+                      </span>
+                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                        {teamNameTh(fixture.teams.home.id, fixture.teams.home.name)} vs {teamNameTh(fixture.teams.away.id, fixture.teams.away.name)}
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="line-clamp-2 min-w-0 flex-1 text-xs font-medium text-foreground">{highlightLabel(item.video.title)}</span>
+                  )}
+                </button>
+              </li>
+            )
+          })}
+      </ul>
+    </section>
+  )
+}
+
+type NewsArticle = { id: string; title: string; titleEn?: string; url: string; image?: string; source?: string; timeAgo?: string }
+
+function NewsThumb({ src }: { src?: string }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <span className="relative flex h-14 w-[72px] shrink-0 items-center justify-center overflow-hidden rounded-[8px] bg-muted">
+      {src && !failed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+      ) : (
+        <Newspaper className="h-5 w-5 text-muted-foreground" />
+      )}
+    </span>
+  )
+}
+
+// Small Premier League headlines for the sidebar (Thai, translated by the news API).
+export function CommunityNewsPanel({ limit = 5 }: { limit?: number }) {
+  const { data, isLoading } = useSWR<{ articles?: NewsArticle[] }>("/api/news?topic=premier-league", fetcher, { revalidateOnFocus: false })
+  const articles = (data?.articles || []).filter((article) => article.url && (article.titleEn || article.title)).slice(0, limit)
+  if (!isLoading && !articles.length) return null
+
+  return (
+    <section className="overflow-hidden rounded-[20px] border border-border bg-card shadow-[var(--shadow-surface)]">
+      <header className="flex items-center justify-between gap-2 px-4 pb-1.5 pt-4">
+        <h2 className="inline-flex items-center gap-2 text-base font-semibold text-foreground">
+          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <Newspaper className="h-3.5 w-3.5" />
+          </span>
+          ข่าวพรีเมียร์ลีก
+        </h2>
+        <Link href="/news" className="text-xs font-semibold text-primary hover:underline">
+          ดูทั้งหมด
+        </Link>
+      </header>
+      <ul className="divide-y divide-border/60">
+        {isLoading
+          ? Array.from({ length: 3 }).map((_, index) => (
+              <li key={index} className="flex gap-3 px-3 py-2.5">
+                <span className="h-14 w-[72px] animate-pulse rounded-[8px] bg-muted" />
+                <span className="flex-1 space-y-1.5 pt-1">
+                  <span className="block h-3 animate-pulse rounded bg-muted" />
+                  <span className="block h-3 w-2/3 animate-pulse rounded bg-muted" />
+                </span>
+              </li>
+            ))
+          : articles.map((article) => (
+              <li key={article.id}>
+                <a href={article.url} target="_blank" rel="noopener noreferrer" className="group flex gap-3 px-3 py-2.5 transition hover:bg-muted/50">
+                  <NewsThumb src={article.image} />
+                  <span className="min-w-0 flex-1">
+                    <span className="line-clamp-2 text-[13px] font-medium leading-snug text-foreground group-hover:text-primary">
+                      {article.title || article.titleEn}
+                    </span>
+                    <span className="mt-1 block truncate text-[11px] text-muted-foreground">
+                      {[article.source, article.timeAgo].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                </a>
+              </li>
+            ))}
+      </ul>
+    </section>
   )
 }
 
