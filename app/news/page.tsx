@@ -9,6 +9,7 @@ import { Bookmark, Clock, Filter, ImageOff, Loader2, MessageSquareShare, Newspap
 import { Footer } from "@/components/footer"
 import { Navigation } from "@/components/navigation"
 import { NewsHeroCarousel } from "@/components/news-hero-carousel"
+import { requestLoginFor } from "@/components/login-prompt"
 import { useToast } from "@/hooks/use-toast"
 import { fetchJson } from "@/lib/api-client"
 import { getAuthToken } from "@/lib/auth-client"
@@ -143,11 +144,7 @@ export default function NewsPage() {
   async function handleSaveArticle(article: NewsArticle) {
     const token = getAuthToken()
     if (!token) {
-      toast({
-        title: "ต้องเข้าสู่ระบบก่อน",
-        description: "กรุณาเข้าสู่ระบบเพื่อบันทึกข่าว",
-        variant: "destructive",
-      })
+      requestLoginFor("กรุณาเข้าสู่ระบบเพื่อบันทึกข่าว")
       return
     }
 
@@ -182,11 +179,7 @@ export default function NewsPage() {
   async function handleShareToCommunity(article: NewsArticle) {
     const token = getAuthToken()
     if (!token) {
-      toast({
-        title: "ต้องเข้าสู่ระบบก่อน",
-        description: "กรุณาเข้าสู่ระบบเพื่อแชร์ข่าวเข้าคอมมูนิตี้",
-        variant: "destructive",
-      })
+      requestLoginFor("กรุณาเข้าสู่ระบบเพื่อแชร์ข่าวเข้าคอมมูนิตี้")
       return
     }
 
@@ -221,11 +214,7 @@ export default function NewsPage() {
 
     const token = getAuthToken()
     if (!token) {
-      toast({
-        title: "ต้องเข้าสู่ระบบก่อน",
-        description: "กรุณาเข้าสู่ระบบเพื่อแชร์ข่าวเข้าคอมมูนิตี้",
-        variant: "destructive",
-      })
+      requestLoginFor("กรุณาเข้าสู่ระบบเพื่อแชร์ข่าวเข้าคอมมูนิตี้")
       return
     }
 

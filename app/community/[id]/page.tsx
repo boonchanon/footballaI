@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { requestLoginFor } from "@/components/login-prompt"
 import { useToast } from "@/hooks/use-toast"
 import { fetchJson } from "@/lib/api-client"
 import { useAuthSession } from "@/hooks/use-auth-session"
@@ -110,7 +111,7 @@ export default function CommunityPostDetailPage() {
 
   function requireLogin(message: string) {
     if (token) return true
-    toast({ title: "ต้องเข้าสู่ระบบก่อน", description: message, variant: "destructive" })
+    requestLoginFor(message)
     return false
   }
 

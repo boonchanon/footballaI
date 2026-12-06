@@ -20,6 +20,7 @@ import {
 } from "lucide-react"
 
 import { Footer } from "@/components/footer"
+import { requestLogin } from "@/components/login-prompt"
 import { Navigation } from "@/components/navigation"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -485,9 +486,21 @@ export default function AIPredictionPageClient() {
     } catch {}
   }
 
+  function openPredictionSignup() {
+    requestLogin({
+      title: "สมัครฟรี เพื่อดูผลทำนาย AI",
+      description: "ดูสกอร์ที่คาด โอกาสชนะ และความมั่นใจของ AI",
+      benefits: [
+        "ซื้อเหรียญแล้วปลดล็อกได้ทีละคู่ หรือแบบรายวัน",
+        "ดูสกอร์ที่คาดและโอกาสชนะ-เสมอ-แพ้",
+        "ย้อนดูผลทำนายเทียบผลจริงได้ทุกนัด",
+      ],
+    })
+  }
+
   async function handleReveal(fixture: Fixture) {
     if (!authToken) {
-      setRevealError("กรุณาเข้าสู่ระบบก่อนดูผลทำนาย")
+      openPredictionSignup()
       return
     }
 
@@ -1033,20 +1046,21 @@ export default function AIPredictionPageClient() {
                               </div>
                             </div>
                           </>
-                        ) : (
+                        ) : selectedUnlocked ? (
                           <div className="rounded-[28px] border border-border dark:border-white/10 bg-surface-2 dark:bg-white/[0.03] p-6 text-center">
                             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                              {selectedUnlocked ? <BrainCircuit className="h-7 w-7" /> : <Lock className="h-7 w-7" />}
+                              <BrainCircuit className="h-7 w-7" />
                             </div>
-                            <p className="mt-4 text-xl font-semibold text-foreground dark:text-white sm:text-2xl">
-                              {selectedUnlocked ? "กำลังเตรียมผลทำนายของคู่นี้" : "คู่นี้ยังถูกล็อกอยู่"}
-                            </p>
-                            <p className="mt-2 text-sm leading-7 text-muted-foreground dark:text-slate-400">
-                              {selectedUnlocked
-                                ? "ถ้าเพิ่งปลดล็อก ระบบจะโหลดผลทำนายของคู่นี้ขึ้นที่นี่"
-                                : "กดปุ่มปลดล็อก 1 เหรียญเพื่อดูสกอร์ที่คาด ความมั่นใจ เปอร์เซ็นต์ชนะ และสกอร์ที่มีโอกาสมากที่สุด"}
-                            </p>
+                            <p className="mt-4 text-xl font-semibold text-foreground dark:text-white sm:text-2xl">กำลังเตรียมผลทำนายของคู่นี้</p>
+                            <p className="mt-2 text-sm leading-7 text-muted-foreground dark:text-slate-400">ถ้าเพิ่งปลดล็อก ระบบจะโหลดผลทำนายของคู่นี้ขึ้นที่นี่</p>
                           </div>
+                        ) : (
+                          <LockedPredictionPreview
+                            isGuest={!authToken}
+                            isFinished={Boolean(selectedFixture.status.isFinished)}
+                            loading={revealLoadingId === selectedFixture.id}
+                            onUnlock={() => void handleReveal(selectedFixture)}
+                          />
                         )}
                       </CardContent>
                     </Card>
@@ -1067,6 +1081,73 @@ export default function AIPredictionPageClient() {
       </main>
 
       <Footer />
+    </div>
+  )
+}
+
+// Locked state: a blurred mock of the prediction layout with a call to action on top.
+// The mock values are decorative placeholders, never the real prediction.
+function LockedPredictionPreview({
+  isGuest,
+  isFinished,
+  loading,
+  onUnlock,
+}: {
+  isGuest: boolean
+  isFinished: boolean
+  loading: boolean
+  onUnlock: () => void
+}) {
+  return (
+    <div className="relative overflow-hidden rounded-[28px] border border-border dark:border-white/10">
+      <div aria-hidden className="pointer-events-none select-none space-y-4 p-5 blur-[7px] opacity-70">
+        <div className="rounded-[24px] border border-primary/20 bg-primary/8 p-5">
+          <p className="text-sm text-muted-foreground">คำตอบหลัก</p>
+          <p className="mt-2 font-score text-3xl font-black">สกอร์ที่คาด: 2 - 1</p>
+          <p className="mt-2 text-primary">ผลทำนาย: เจ้าบ้านชนะ</p>
+        </div>
+        <div className="grid grid-cols-3 gap-3">
+          {["48%", "27%", "25%"].map((value) => (
+            <div key={value} className="rounded-[20px] border border-border bg-surface-2 p-4">
+              <div className="h-8 w-8 rounded-xl bg-primary/15" />
+              <p className="mt-3 font-score text-2xl font-black">{value}</p>
+            </div>
+          ))}
+        </div>
+        <div className="h-3 overflow-hidden rounded-full bg-border">
+          <div className="h-full w-[48%] bg-primary" />
+        </div>
+      </div>
+
+      <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-b from-card/40 via-card/75 to-card/95 p-5 dark:from-[#0b1316]/40 dark:via-[#0b1316]/75 dark:to-[#0b1316]/95">
+        <div className="max-w-sm text-center">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-white shadow-lg shadow-primary/30">
+            <Lock className="h-6 w-6 text-brand-accent" />
+          </div>
+          <p className="mt-4 font-display text-xl font-bold text-foreground dark:text-white sm:text-2xl">
+            {isGuest ? "สมัครฟรีเพื่อดูผลทำนาย" : "ผลทำนายคู่นี้ถูกล็อกอยู่"}
+          </p>
+          <p className="mt-1.5 text-sm leading-6 text-muted-foreground dark:text-slate-300">
+            {isGuest
+              ? "สมาชิกดูสกอร์ที่คาด เปอร์เซ็นต์ชนะ และความมั่นใจของ AI ได้ทุกคู่"
+              : "ใช้ 1 เหรียญเพื่อดูสกอร์ที่คาด ความมั่นใจ และเปอร์เซ็นต์ชนะ"}
+          </p>
+          <Button onClick={onUnlock} disabled={loading} className="mt-5 h-11 rounded-full px-6 font-semibold">
+            {loading ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                กำลังปลดล็อก
+              </>
+            ) : isGuest ? (
+              "สมัครสมาชิกฟรี"
+            ) : isFinished ? (
+              "ดูผลทำนายย้อนหลัง 1 เหรียญ"
+            ) : (
+              "ปลดล็อก 1 เหรียญ"
+            )}
+          </Button>
+        </div>
+      </div>
     </div>
   )
 }

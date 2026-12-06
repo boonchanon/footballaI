@@ -109,7 +109,9 @@ export function LoginForm() {
         title: "เข้าสู่ระบบสำเร็จ",
         description: "ยินดีต้อนรับกลับสู่ FootballAI",
       })
-      router.push("/profile")
+      // Back to the page that asked for login (only same-site paths).
+      const next = searchParams.get("next") || ""
+      router.push(next.startsWith("/") && !next.startsWith("//") ? next : "/profile")
     } catch (error) {
       toast({
         title: "เข้าสู่ระบบไม่สำเร็จ",
