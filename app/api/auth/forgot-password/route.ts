@@ -9,6 +9,7 @@ import {
   sendPasswordResetOtpEmail,
 } from "@/lib/server/password-reset"
 import { User } from "@/lib/server/models"
+import { clientIp, enforceRateLimits, MINUTE } from "@/lib/server/rate-limit"
 
 export async function POST(request: NextRequest) {
   try {
@@ -19,6 +20,13 @@ export async function POST(request: NextRequest) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
       return errorResponse("Validation failed", 422, [{ path: "email" }])
     }
+
+    // Each new code resets the per-code attempt counter, so cap how often codes can be issued.
+    const limited = await enforceRateLimits([
+      { key: `reset-request:${email}`, limit: 3, windowMs: 15 * MINUTE },
+      { key: `reset-request-ip:${clientIp(request)}`, limit: 10, windowMs: 15 * MINUTE },
+    ])
+    if (limited) return limited
 
     const user = await User.findOne({ email })
     if (!user) {

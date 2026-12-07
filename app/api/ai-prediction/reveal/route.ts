@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 
+import { footballService } from "@/app/api/football/service"
+import { getDisplayTeamName } from "@/lib/premier-league-predictions"
 import { requireAuthUser } from "@/lib/server/auth"
 import { connectDatabase } from "@/lib/server/db"
 import { PaymentEntitlement } from "@/lib/server/models"
@@ -21,14 +23,11 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 })
   }
 
+  // Only the fixture id comes from the client. Date and teams are looked up on the server:
+  // the unlock is keyed by fixture id, so trusting client team names let one paid unlock
+  // reveal any other match by resending the same id with different teams.
   const fixtureId = String(body.fixtureId || "").trim()
-  const fixtureDate = String(body.fixtureDate || "").trim()
-  const homeTeam = String(body.homeTeam || "").trim()
-  const awayTeam = String(body.awayTeam || "").trim()
-  const homeName = String(body.homeName || "").trim()
-  const awayName = String(body.awayName || "").trim()
-
-  if (!fixtureId || !fixtureDate || !homeTeam || !awayTeam) {
+  if (!fixtureId) {
     return NextResponse.json({ error: "Missing fixture payload" }, { status: 422 })
   }
 
@@ -36,11 +35,24 @@ export async function POST(request: NextRequest) {
     await connectDatabase()
     const user = await requireAuthUser(request)
     const now = new Date()
-    const availablePrediction = await findPremierLeaguePrediction({ fixtureDate, homeTeam, awayTeam, homeName, awayName })
+
+    const fixtures = (await footballService.getFixtures({ type: "all", limit: "380" })) as any[]
+    const fixture = fixtures.find((item) => String(item?.id) === fixtureId)
+    if (!fixture?.date || !fixture?.teams?.home || !fixture?.teams?.away) {
+      return NextResponse.json({ error: "prediction_not_found", message: "Fixture was not found" }, { status: 404 })
+    }
+    const lookup = {
+      fixtureDate: String(fixture.date).slice(0, 10),
+      homeTeam: getDisplayTeamName(fixture.teams.home.nameEn || fixture.teams.home.name),
+      awayTeam: getDisplayTeamName(fixture.teams.away.nameEn || fixture.teams.away.name),
+      homeName: getDisplayTeamName(fixture.teams.home.name),
+      awayName: getDisplayTeamName(fixture.teams.away.name),
+    }
+    const availablePrediction = await findPremierLeaguePrediction(lookup)
 
     // Check the source data before consuming an entitlement or Token.
     if (!availablePrediction) {
-      console.warn("[ai-prediction/reveal] prediction not found", { fixtureId, fixtureDate, homeTeam, awayTeam, homeName, awayName })
+      console.warn("[ai-prediction/reveal] prediction not found", { fixtureId, ...lookup })
       return NextResponse.json({ error: "prediction_not_found", message: "Prediction data was not found for this fixture" }, { status: 404 })
     }
 
@@ -111,19 +123,7 @@ export async function POST(request: NextRequest) {
       await creditEntitlementToConsume.save()
     }
 
-    const prediction = await findPremierLeaguePrediction({
-      fixtureDate,
-      homeTeam,
-      awayTeam,
-      homeName,
-      awayName,
-    })
-
-    if (!prediction) {
-      return NextResponse.json({ error: "prediction_not_found", message: "ไม่พบข้อมูลทำนายของคู่นี้" }, { status: 404 })
-    }
-
-    return NextResponse.json({ prediction })
+    return NextResponse.json({ prediction: availablePrediction })
   } catch (error) {
     const message = error instanceof Error ? error.message : "Authentication required"
     return NextResponse.json(

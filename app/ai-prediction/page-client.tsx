@@ -261,7 +261,27 @@ function LeanBar({ lean, homeName, awayName }: { lean: PredictionLean; homeName:
         <div className="h-full bg-foreground/25 dark:bg-white/25" style={{ width: `${(lean.draw / total) * 100}%` }} />
         <div className="h-full bg-sky-500/70" style={{ width: `${(lean.away / total) * 100}%` }} />
       </div>
-      <p className="mt-1.5 text-xs font-semibold text-muted-foreground dark:text-slate-400">{label} · ปลดล็อกเพื่อดูตัวเลขและสกอร์</p>
+      <p className="mt-1.5 text-xs font-semibold text-muted-foreground dark:text-slate-400">
+        <span className="mr-1.5 rounded-full bg-brand-accent px-1.5 py-0.5 text-[10px] font-bold text-brand-accent-foreground">ฟรีนัดนี้</span>
+        {label} · ปลดล็อกเพื่อดูตัวเลขและสกอร์
+      </p>
+    </div>
+  )
+}
+
+// Upcoming matches other than the week's free pick: the server sends no lean for them.
+function LockedLeanBar() {
+  return (
+    <div className="mt-4">
+      <div className="flex h-1.5 overflow-hidden rounded-full bg-border blur-[1.5px] dark:bg-white/10" aria-hidden>
+        <div className="h-full w-[38%] bg-primary/40" />
+        <div className="h-full w-[27%] bg-foreground/15 dark:bg-white/15" />
+        <div className="h-full flex-1 bg-sky-500/30" />
+      </div>
+      <p className="mt-1.5 inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground dark:text-slate-400">
+        <Lock className="h-3 w-3" />
+        ปลดล็อกเพื่อดูว่า AI เอียงไปทางไหน
+      </p>
     </div>
   )
 }
@@ -846,6 +866,8 @@ export default function AIPredictionPageClient() {
                                 homeName={getDisplayTeamName(fixture.teams.home.nameEn || fixture.teams.home.name)}
                                 awayName={getDisplayTeamName(fixture.teams.away.nameEn || fixture.teams.away.name)}
                               />
+                            ) : !fixture.status.isFinished && insights && !isUnlocked ? (
+                              <LockedLeanBar />
                             ) : null}
 
                             <div className="mt-4 flex flex-wrap gap-3 text-xs text-muted-foreground dark:text-slate-400">

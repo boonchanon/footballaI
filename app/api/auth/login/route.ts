@@ -5,6 +5,7 @@ import { connectDatabase } from "@/lib/server/db"
 import { errorResponse, ok } from "@/lib/server/http"
 import { generateOtp, hashValue, RESET_OTP_MAX_ATTEMPTS, RESET_OTP_TTL_MS } from "@/lib/server/password-reset"
 import { User } from "@/lib/server/models"
+import { clientIp, enforceRateLimits, MINUTE } from "@/lib/server/rate-limit"
 
 function normalizePhone(value: string) {
   return value.trim().replace(/[^\d+]/g, "")
@@ -25,6 +26,12 @@ export async function POST(request: NextRequest) {
       if (!isValidPhone(phone)) {
         return errorResponse("กรุณากรอกเบอร์โทรให้ถูกต้อง", 422, [{ path: "phone" }])
       }
+      // Each new OTP resets the per-code attempt counter, so cap how often codes can be issued.
+      const limited = await enforceRateLimits([
+        { key: `phone-otp-request:${phone}`, limit: 3, windowMs: 15 * MINUTE },
+        { key: `phone-otp-request-ip:${clientIp(request)}`, limit: 10, windowMs: 15 * MINUTE },
+      ])
+      if (limited) return limited
 
       const user = await User.findOne({ phone })
       let devOtp: string | undefined
@@ -55,6 +62,12 @@ export async function POST(request: NextRequest) {
       if (!isValidPhone(phone) || !/^\d{6}$/.test(otp)) {
         return errorResponse("กรอกเบอร์โทรหรือ OTP ไม่ถูกต้อง", 422)
       }
+      // Guesses per phone across all codes, so requesting fresh codes cannot extend brute force.
+      const limited = await enforceRateLimits([
+        { key: `phone-otp-verify:${phone}`, limit: 10, windowMs: 15 * MINUTE },
+        { key: `phone-otp-verify-ip:${clientIp(request)}`, limit: 30, windowMs: 15 * MINUTE },
+      ])
+      if (limited) return limited
 
       const user = await User.findOne({ phone })
       if (!user || !user.phoneOtpHash || !user.phoneOtpExpiresAt) {
@@ -105,6 +118,12 @@ export async function POST(request: NextRequest) {
     if (!password) {
       return errorResponse("กรุณากรอกรหัสผ่าน", 422, [{ path: "password" }])
     }
+
+    const limited = await enforceRateLimits([
+      { key: `login:${isEmail ? identifier.toLowerCase() : normalizedPhone}`, limit: 10, windowMs: 15 * MINUTE },
+      { key: `login-ip:${clientIp(request)}`, limit: 30, windowMs: 15 * MINUTE },
+    ])
+    if (limited) return limited
 
     const user = await User.findOne(isEmail ? { email: identifier.toLowerCase() } : { phone: normalizedPhone })
     if (!user || !(await user.comparePassword(password))) {
