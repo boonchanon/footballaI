@@ -4,7 +4,7 @@ import { signToken, sanitizeUser } from "@/lib/server/auth"
 import { connectDatabase } from "@/lib/server/db"
 import { errorResponse, ok } from "@/lib/server/http"
 import { User } from "@/lib/server/models"
-import { addTokens } from "@/lib/server/tokens"
+import { grantWelcomeBonus } from "@/lib/server/tokens"
 
 function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -69,12 +69,9 @@ export async function POST(request: NextRequest) {
       bio,
     })
 
-    await addTokens({
-      userId: user._id.toString(),
-      amount: 5,
-      type: "welcome_bonus",
-      description: "โบนัสสมัครสมาชิกใหม่",
-      idempotencyKey: `welcome_bonus:${user._id.toString()}`,
+    // The account exists by now: a failed bonus must not turn the sign-up into an error.
+    await grantWelcomeBonus(user._id.toString()).catch((error) => {
+      console.error("welcome bonus failed", error)
     })
 
     return ok(

@@ -10,6 +10,7 @@ import { useState } from "react"
 import { saveAuthSession } from "@/lib/auth-client"
 import type { AuthSession } from "@/lib/auth-client"
 import { fetchJson } from "@/lib/api-client"
+import { WELCOME_BONUS_TOKENS } from "@/lib/prediction-access"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -114,7 +115,7 @@ export function RegisterForm() {
       saveAuthSession(data)
       toast({
         title: "สมัครสมาชิกสำเร็จ",
-        description: "บัญชี FootballAI ของคุณพร้อมใช้งานแล้ว",
+        description: `บัญชีพร้อมใช้งานแล้ว และได้รับ ${WELCOME_BONUS_TOKENS} เหรียญฟรีเข้ากระเป๋า`,
       })
       const next = new URLSearchParams(window.location.search).get("next") || ""
       router.push(next.startsWith("/") && !next.startsWith("//") ? next : "/profile")
@@ -184,6 +185,10 @@ export function RegisterForm() {
                 <h2 className="font-display text-3xl text-foreground">สมัครสมาชิก</h2>
                 <p className="mt-2 text-sm leading-6 text-muted-foreground">
                   ตั้งค่าบัญชีของคุณ พร้อมผูกเบอร์โทรไว้สำหรับใช้ล็อกอินภายหลังได้
+                </p>
+                <p className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-brand-accent px-3 py-1 text-xs font-bold text-brand-accent-foreground">
+                  <Star className="h-3.5 w-3.5" />
+                  สมัครวันนี้ รับฟรี {WELCOME_BONUS_TOKENS} เหรียญ ไว้ปลดล็อกผลทำนาย AI
                 </p>
               </div>
 

@@ -1,5 +1,7 @@
 import mongoose from "mongoose"
 
+import { WELCOME_BONUS_TOKENS } from "../prediction-access"
+
 import { User, TokenTransaction } from "./models"
 
 export type TokenTransactionType = "welcome_bonus" | "purchase" | "admin_grant" | "prediction_unlock"
@@ -85,6 +87,18 @@ export async function addTokens({
     return created
   })
   return assertSameOwner(result, userId)
+}
+
+// Every new account gets WELCOME_BONUS_TOKENS once, whatever way it signed up (email, Google,
+// Facebook). The idempotency key makes a second call for the same user a no-op.
+export function grantWelcomeBonus(userId: string) {
+  return addTokens({
+    userId,
+    amount: WELCOME_BONUS_TOKENS,
+    type: "welcome_bonus",
+    description: "โบนัสสมัครสมาชิกใหม่",
+    idempotencyKey: `welcome_bonus:${userId}`,
+  })
 }
 
 export async function consumeToken(userId: string, idempotencyKey: string, metadata?: Record<string, unknown>) {

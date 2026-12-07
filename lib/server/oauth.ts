@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken"
 
 import { signToken, sanitizeUser } from "./auth"
 import { User } from "./models"
+import { grantWelcomeBonus } from "./tokens"
 
 type SupportedProvider = "google" | "facebook"
 
@@ -234,6 +235,10 @@ export async function getOrCreateOauthSession(provider: SupportedProvider, profi
       password: crypto.randomBytes(24).toString("hex"),
       avatar: profile.avatar,
       [providerField]: profile.providerId,
+    })
+    // A failed bonus must not block the sign-in; the idempotency key keeps it to one grant.
+    await grantWelcomeBonus(user._id.toString()).catch((error) => {
+      console.error("welcome bonus failed", error)
     })
   } else {
     user[providerField] = profile.providerId

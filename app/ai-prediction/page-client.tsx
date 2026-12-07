@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuthSession } from "@/hooks/use-auth-session"
 import { backendFetcher, fetchJson } from "@/lib/api-client"
+import { WELCOME_BONUS_TOKENS } from "@/lib/prediction-access"
 import { getDisplayTeamName } from "@/lib/premier-league-predictions"
 import { cn } from "@/lib/utils"
 
@@ -491,7 +492,7 @@ export default function AIPredictionPageClient() {
       title: "สมัครฟรี เพื่อดูผลทำนาย AI",
       description: "ดูสกอร์ที่คาด โอกาสชนะ และความมั่นใจของ AI",
       benefits: [
-        "ซื้อเหรียญแล้วปลดล็อกได้ทีละคู่ หรือแบบรายวัน",
+        "ใช้ 1 เหรียญต่อ 1 คู่ เปิดดูซ้ำได้ตลอด",
         "ดูสกอร์ที่คาดและโอกาสชนะ-เสมอ-แพ้",
         "ย้อนดูผลทำนายเทียบผลจริงได้ทุกนัด",
       ],
@@ -1129,7 +1130,7 @@ function LockedPredictionPreview({
           </p>
           <p className="mt-1.5 text-sm leading-6 text-muted-foreground dark:text-slate-300">
             {isGuest
-              ? "สมาชิกดูสกอร์ที่คาด เปอร์เซ็นต์ชนะ และความมั่นใจของ AI ได้ทุกคู่"
+              ? `สมัครใหม่รับฟรี ${WELCOME_BONUS_TOKENS} เหรียญ ปลดล็อกผลทำนายได้ทันที ${WELCOME_BONUS_TOKENS} คู่`
               : "ใช้ 1 เหรียญเพื่อดูสกอร์ที่คาด ความมั่นใจ และเปอร์เซ็นต์ชนะ"}
           </p>
           <Button onClick={onUnlock} disabled={loading} className="mt-5 h-11 rounded-full px-6 font-semibold">

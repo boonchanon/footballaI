@@ -6,6 +6,7 @@ import { useEffect, useState } from "react"
 import { Check, Lock, Sparkles } from "lucide-react"
 
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { WELCOME_BONUS_TOKENS } from "@/lib/prediction-access"
 
 // One sign-up popup for the whole site. Any page can open it with requestLogin({ description })
 // instead of showing a red "please log in" toast.
@@ -22,7 +23,7 @@ export type LoginPromptOptions = {
 const DEFAULT_BENEFITS = [
   "โพสต์ คอมเมนต์ และกดถูกใจในคอมมูนิตี้",
   "ติดตามทีมโปรดและบันทึกข่าวที่ชอบ",
-  "ปลดล็อกผลทำนายสกอร์จาก AI",
+  "ปลดล็อกผลทำนายสกอร์จาก AI ด้วยเหรียญ",
 ]
 
 export function requestLogin(options: LoginPromptOptions = {}) {
@@ -72,6 +73,10 @@ export function LoginPromptHost() {
           <DialogDescription className="relative mt-1.5 text-sm leading-6 text-balance text-white/80">
             {options.description || "สมัครสมาชิกฟรี ใช้เวลาไม่ถึงนาที"}
           </DialogDescription>
+          <span className="relative mt-4 inline-flex items-center gap-1.5 rounded-full bg-brand-accent px-3 py-1 text-xs font-bold text-brand-accent-foreground">
+            <Sparkles className="h-3.5 w-3.5" />
+            สมัครวันนี้ รับฟรี {WELCOME_BONUS_TOKENS} เหรียญ
+          </span>
         </div>
 
         <div className="space-y-5 bg-card px-6 pb-6 pt-5">
