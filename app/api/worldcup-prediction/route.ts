@@ -5,6 +5,7 @@ import { requireAuthUser } from "@/lib/server/auth"
 import { connectDatabase } from "@/lib/server/db"
 import { PaymentEntitlement } from "@/lib/server/models"
 import { consumeToken, hasLegacyPredictionUnlock, predictionUnlockKey } from "@/lib/server/tokens"
+import { findWorldCupFixture, worldCupRoundName } from "@/lib/worldcup-2026-fixtures"
 
 export const maxDuration = 60
 
@@ -57,6 +58,12 @@ export async function POST(req: NextRequest) {
   const fixtureId = String(body.fixture_id || "").trim()
   if (!fixtureId) {
     return NextResponse.json({ error: "Missing fixture id" }, { status: 422 })
+  }
+  // The unlock is keyed by fixture id, so the teams must come from the server's fixture list.
+  // Trusting body.home_team / away_team let one paid unlock predict any other match.
+  const fixture = findWorldCupFixture(fixtureId)
+  if (!fixture) {
+    return NextResponse.json({ error: "Fixture not found" }, { status: 404 })
   }
 
   try {
@@ -126,12 +133,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: message === "Authentication required" ? "กรุณาเข้าสู่ระบบก่อนดูผลทำนาย" : message }, { status: 401 })
   }
 
+  const roundName = worldCupRoundName(fixture.id)
   const payload = {
-    home_team: body.home_team,
-    away_team: body.away_team,
-    neutral: body.neutral,
-    tournament_weight: body.tournament_weight,
-    ...(body.round_name ? { round_name: body.round_name } : {}),
+    home_team: fixture.home_team,
+    away_team: fixture.away_team,
+    neutral: fixture.neutral,
+    tournament_weight: fixture.tournament_weight,
+    ...(roundName ? { round_name: roundName } : {}),
   }
 
   const controller = new AbortController()

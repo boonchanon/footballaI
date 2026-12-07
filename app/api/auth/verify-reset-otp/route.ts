@@ -9,6 +9,7 @@ import {
   RESET_SESSION_TTL_MS,
 } from "@/lib/server/password-reset"
 import { User } from "@/lib/server/models"
+import { clientIp, enforceRateLimits, MINUTE } from "@/lib/server/rate-limit"
 
 export async function POST(request: NextRequest) {
   try {
@@ -20,6 +21,13 @@ export async function POST(request: NextRequest) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(otp)) {
       return errorResponse("Validation failed", 422)
     }
+
+    // Guesses per email across all codes, so requesting fresh codes cannot extend brute force.
+    const limited = await enforceRateLimits([
+      { key: `reset-verify:${email}`, limit: 10, windowMs: 15 * MINUTE },
+      { key: `reset-verify-ip:${clientIp(request)}`, limit: 30, windowMs: 15 * MINUTE },
+    ])
+    if (limited) return limited
 
     const user = await User.findOne({ email })
     if (!user || !user.resetPasswordOtpHash || !user.resetPasswordOtpExpiresAt) {

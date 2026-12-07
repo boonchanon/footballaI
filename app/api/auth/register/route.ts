@@ -4,6 +4,7 @@ import { signToken, sanitizeUser } from "@/lib/server/auth"
 import { connectDatabase } from "@/lib/server/db"
 import { errorResponse, ok } from "@/lib/server/http"
 import { User } from "@/lib/server/models"
+import { clientIp, enforceRateLimits, MINUTE } from "@/lib/server/rate-limit"
 import { grantWelcomeBonus } from "@/lib/server/tokens"
 
 function escapeRegExp(value: string) {
@@ -39,6 +40,10 @@ export async function POST(request: NextRequest) {
     if (phone && !/^(\+?\d{9,15})$/.test(phone)) {
       return errorResponse("กรุณากรอกเบอร์โทรให้ถูกต้อง", 422, [{ path: "phone" }])
     }
+
+    // Every new account gets free coins, so cap sign-ups per client to stop scripted farming.
+    const limited = await enforceRateLimits([{ key: `register-ip:${clientIp(request)}`, limit: 5, windowMs: 60 * MINUTE }])
+    if (limited) return limited
 
     const existingUser = await User.findOne({ email })
     if (existingUser) {
