@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useState, type ReactNode } from "react"
 import Image from "next/image"
 import Link from "next/link"
 import { usePathname, useRouter, useSearchParams } from "next/navigation"
@@ -102,10 +102,11 @@ const fullDateFormatter = new Intl.DateTimeFormat("th-TH", {
   year: "numeric",
 })
 
-const shortWeekdayFormatter = new Intl.DateTimeFormat("th-TH", {
-  timeZone: THAI_TIME_ZONE,
-  weekday: "short",
-})
+// Thai short weekday names differ between Node's ICU ("ศุกร์") and browsers ("ศ."), which broke
+// hydration of the date strip. Use a fixed list keyed by the weekday in Thai time.
+const THAI_WEEKDAYS: Record<string, string> = { Sun: "อาทิตย์", Mon: "จันทร์", Tue: "อังคาร", Wed: "พุธ", Thu: "พฤหัส", Fri: "ศุกร์", Sat: "เสาร์" }
+const englishWeekdayFormatter = new Intl.DateTimeFormat("en-US", { timeZone: THAI_TIME_ZONE, weekday: "short" })
+const shortWeekdayFormatter = { format: (date: Date) => THAI_WEEKDAYS[englishWeekdayFormatter.format(date)] || "" }
 
 const shortDayMonthFormatter = new Intl.DateTimeFormat("th-TH", {
   timeZone: THAI_TIME_ZONE,
@@ -1170,18 +1171,6 @@ function EventStatBar({ row }: { row: { label: string; home: number; away: numbe
   )
 }
 
-function ProviderStatisticRow({ row }: { row: MatchStatistic }) {
-  return (
-    <div className="rounded-[12px] border border-border bg-card/80 p-4">
-      <div className="grid grid-cols-[64px_1fr_64px] items-center gap-3 text-sm">
-        <span className="text-lg font-black">{row.home || "-"}</span>
-        <span className="text-center font-semibold text-muted-foreground">{row.type}</span>
-        <span className="text-right text-lg font-black">{row.away || "-"}</span>
-      </div>
-    </div>
-  )
-}
-
 function getTeamResult(match: MatchItem, teamId: string) {
   if (match.status !== "finished" || match.homeScore == null || match.awayScore == null) return null
   const isHome = match.homeId === teamId
@@ -1317,34 +1306,264 @@ function NextMatchCard({ teamId, team, logo, match }: { teamId: string; team: st
   )
 }
 
+function PanelTeamsHeader({ match, title }: { match: MatchItem; title: string }) {
+  return (
+    <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 border-b border-border px-4 py-3 sm:px-5">
+      <div className="flex min-w-0 items-center gap-2">
+        <TeamLogo src={match.homeLogo} name={match.homeTeam} size="sm" />
+        <span className="truncate text-sm font-bold">{match.homeTeam}</span>
+      </div>
+      <span className="text-xs font-semibold text-muted-foreground">{title}</span>
+      <div className="flex min-w-0 items-center justify-end gap-2">
+        <span className="truncate text-right text-sm font-bold">{match.awayTeam}</span>
+        <TeamLogo src={match.awayLogo} name={match.awayTeam} size="sm" />
+      </div>
+    </div>
+  )
+}
+
+function eventKind(event: MatchEvent) {
+  const type = String(event.type || "").toLowerCase()
+  const detail = String(event.detail || "").toLowerCase()
+  if (type.includes("goal")) return "goal"
+  if (detail.includes("red") || (type.includes("card") && detail.includes("second"))) return "red"
+  if (type.includes("card") || detail.includes("yellow")) return "yellow"
+  if (type.includes("subst")) return "sub"
+  return "other"
+}
+
+function TimelineDivider({ label, score }: { label: string; score?: string }) {
+  return (
+    <li className="relative z-10 flex justify-center py-1">
+      <span className="inline-flex items-center gap-2 rounded-full border border-border bg-muted px-3 py-1 text-[11px] font-bold text-muted-foreground">
+        {label}
+        {score ? <span className="font-score text-sm tabular-nums text-foreground">{score}</span> : null}
+      </span>
+    </li>
+  )
+}
+
+function TimelineEvent({ event, side, score }: { event: MatchEvent; side: "home" | "away" | "neutral"; score: string | null }) {
+  const kind = eventKind(event)
+  const player = event.player?.name || ""
+  const assist = event.assist?.name || ""
+  const title =
+    kind === "sub" ? assist || player || "เปลี่ยนตัว" : kind === "goal" ? `${player || "ประตู"}` : player || event.detail || "เหตุการณ์"
+  const note =
+    kind === "goal"
+      ? [formatGoalNote(event).replace(/[()\s]/g, "") || "", assist ? `แอสซิสต์ ${assist}` : ""].filter(Boolean).join(" · ")
+      : kind === "sub"
+        ? assist && player ? `ออก ${player}` : "เปลี่ยนตัว"
+        : kind === "yellow"
+          ? "ใบเหลือง"
+          : kind === "red"
+            ? "ใบแดง"
+            : String(event.detail || event.type || "")
+  const icon =
+    kind === "goal" ? (
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-[13px] text-white">⚽</span>
+    ) : kind === "yellow" || kind === "red" ? (
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
+        <span className={cn("h-3.5 w-2.5 rounded-[2px]", kind === "red" ? "bg-red-600" : "bg-yellow-400")} />
+      </span>
+    ) : kind === "sub" ? (
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-primary">
+        <RefreshCw className="h-3.5 w-3.5" />
+      </span>
+    ) : (
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
+        <span className="h-1.5 w-1.5 rounded-full bg-muted-foreground" />
+      </span>
+    )
+  const away = side === "away"
+  const content = (
+    <div
+      className={cn(
+        "inline-flex max-w-full min-w-0 items-center gap-2.5 rounded-[12px] px-2.5 py-2 sm:px-3",
+        away ? "flex-row" : "flex-row-reverse text-right",
+        kind === "goal" ? "bg-primary/8 ring-1 ring-primary/15" : "",
+      )}
+    >
+      {icon}
+      <div className="min-w-0">
+        {kind === "goal" && score ? <p className="font-score text-lg font-bold leading-none tabular-nums text-primary">{score}</p> : null}
+        <p className={cn("text-sm leading-5 [overflow-wrap:anywhere]", kind === "goal" ? "font-bold" : "font-semibold")}>
+          {kind === "sub" ? <span className="mr-1 text-green-600">▲</span> : null}
+          {title}
+        </p>
+        {note ? (
+          <p className="text-xs leading-4 text-muted-foreground [overflow-wrap:anywhere]">
+            {kind === "sub" ? <span className="mr-1 text-red-600">▼</span> : null}
+            {note}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  )
+  return (
+    <li className="relative grid grid-cols-[minmax(0,1fr)_48px_minmax(0,1fr)] items-center gap-1.5 sm:gap-3">
+      <div className="flex min-w-0 justify-end">{!away ? content : null}</div>
+      <span
+        className={cn(
+          "z-10 mx-auto rounded-full border px-2 py-0.5 text-[11px] font-bold tabular-nums",
+          kind === "goal" ? "border-primary bg-primary text-white" : "border-border bg-card text-muted-foreground",
+        )}
+      >
+        {event.time?.elapsed != null ? `${event.time.elapsed}'` : "-"}
+      </span>
+      <div className="flex min-w-0 justify-start">{away ? content : null}</div>
+    </li>
+  )
+}
+
 function EventsPanel({ match, events }: { match: MatchItem; events: MatchEvent[] }) {
   if (!events.length) {
     return (
       <EmptyDetailState
-        title="ยังไม่มีไทม์ไลน์จากผู้ให้บริการ"
-        description="เหตุการณ์จะปรากฏเมื่อ provider ส่ง goal, card หรือ substitution สำหรับแมตช์นี้"
+        title="ยังไม่มีไทม์ไลน์ของแมตช์นี้"
+        description="ประตู ใบเหลือง-แดง และการเปลี่ยนตัว จะขึ้นที่นี่เมื่อมีข้อมูลจากผู้ให้บริการ"
       />
     )
   }
 
+  const sorted = [...events].sort((left, right) => (left.time?.elapsed ?? 0) - (right.time?.elapsed ?? 0))
+  let home = 0
+  let away = 0
+  let halfTimeShown = false
+  const rows: ReactNode[] = []
+  sorted.forEach((event, index) => {
+    const minute = event.time?.elapsed ?? 0
+    if (!halfTimeShown && minute > 45) {
+      halfTimeShown = true
+      rows.push(<TimelineDivider key="ht" label="พักครึ่ง" score={`${home} - ${away}`} />)
+    }
+    const side = getEventTeamSide(event, match)
+    let score: string | null = null
+    if (eventKind(event) === "goal") {
+      if (side === "home") home += 1
+      else if (side === "away") away += 1
+      score = `${home}-${away}`
+    }
+    rows.push(<TimelineEvent key={`${minute}-${event.player?.name}-${index}`} event={event} side={side} score={score} />)
+  })
+  const finished = match.status === "finished"
+  if (!halfTimeShown && finished) rows.push(<TimelineDivider key="ht" label="พักครึ่ง" score={`${home} - ${away}`} />)
+
   return (
-    <div className="space-y-3">
-      {events.map((event, index) => {
-        const side = getEventTeamSide(event, match)
-        return (
-          <div key={`${event.time?.elapsed}-${event.player?.name}-${index}`} className="grid grid-cols-[72px_1fr_72px] items-center gap-3 rounded-[14px] border border-border bg-muted/35 p-4">
-            <div className="font-bold text-primary">{event.time?.elapsed ? `${event.time.elapsed}'` : "-"}</div>
-            <div className={cn("rounded-[12px] border border-border bg-card p-3", side === "away" && "text-right")}>
-              <p className="font-semibold">
-                <span className="mr-2">{normalizeEventType(event.type)}</span>
-                {event.player?.name || event.detail || event.type || "Match event"}
-              </p>
-              <p className="mt-1 text-sm text-muted-foreground">{event.team?.name || "Provider event"}{event.assist?.name ? ` • ${event.assist.name}` : ""}</p>
-            </div>
-            <div className="text-right text-xs text-muted-foreground">{side === "home" ? match.homeTeam : side === "away" ? match.awayTeam : ""}</div>
-          </div>
-        )
-      })}
+    <div className="overflow-hidden rounded-[16px] border border-border bg-card">
+      <PanelTeamsHeader match={match} title="ไทม์ไลน์" />
+      <ol className="relative space-y-2 px-2 py-4 before:absolute before:inset-y-4 before:left-1/2 before:w-px before:-translate-x-1/2 before:bg-border sm:px-4">
+        <TimelineDivider label="เริ่มเกม" />
+        {rows}
+        {finished ? <TimelineDivider label="จบเกม" score={formatScore(match)} /> : null}
+      </ol>
+    </div>
+  )
+}
+
+// Provider statistic names → Thai label and group. Unknown names are kept under "อื่นๆ".
+const STAT_DEFS: Record<string, { label: string; group: string; order: number }> = {
+  "Shots Total": { label: "ยิงทั้งหมด", group: "การยิง", order: 1 },
+  "Shots On Goal": { label: "ยิงเข้ากรอบ", group: "การยิง", order: 2 },
+  "Shots Off Goal": { label: "ยิงไม่เข้ากรอบ", group: "การยิง", order: 3 },
+  "Shots Blocked": { label: "ถูกบล็อก", group: "การยิง", order: 4 },
+  "Shots Inside Box": { label: "ยิงในกรอบเขตโทษ", group: "การยิง", order: 5 },
+  "Shots Outside Box": { label: "ยิงนอกกรอบเขตโทษ", group: "การยิง", order: 6 },
+  Saves: { label: "เซฟของผู้รักษาประตู", group: "การยิง", order: 7 },
+  Attacks: { label: "เกมบุก", group: "เกมบุก", order: 1 },
+  "Dangerous Attacks": { label: "บุกอันตราย", group: "เกมบุก", order: 2 },
+  Corners: { label: "เตะมุม", group: "เกมบุก", order: 3 },
+  Offsides: { label: "ล้ำหน้า", group: "เกมบุก", order: 4 },
+  "Passes Total": { label: "จ่ายบอลทั้งหมด", group: "การจ่ายบอล", order: 1 },
+  "Passes Accurate": { label: "จ่ายบอลสำเร็จ", group: "การจ่ายบอล", order: 2 },
+  "Passes %": { label: "ความแม่นยำการจ่าย", group: "การจ่ายบอล", order: 3 },
+  Fouls: { label: "ฟาวล์", group: "วินัยและลูกตั้งเตะ", order: 1 },
+  "Yellow Cards": { label: "ใบเหลือง", group: "วินัยและลูกตั้งเตะ", order: 2 },
+  "Red Cards": { label: "ใบแดง", group: "วินัยและลูกตั้งเตะ", order: 3 },
+  "Free Kick": { label: "ฟรีคิก", group: "วินัยและลูกตั้งเตะ", order: 4 },
+  "Throw In": { label: "ทุ่ม", group: "วินัยและลูกตั้งเตะ", order: 5 },
+  "Goal Kick": { label: "เตะจากประตู", group: "วินัยและลูกตั้งเตะ", order: 6 },
+  Substitution: { label: "เปลี่ยนตัว", group: "วินัยและลูกตั้งเตะ", order: 7 },
+}
+const STAT_GROUPS = ["การยิง", "เกมบุก", "การจ่ายบอล", "วินัยและลูกตั้งเตะ", "อื่นๆ"]
+// Same figure under another name; dropped when the main one is present.
+const STAT_ALIASES: Record<string, string> = { "On Target": "Shots On Goal", "Off Target": "Shots Off Goal" }
+
+function statNumber(value: string | null) {
+  const parsed = Number.parseFloat(String(value ?? "").replace("%", ""))
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+function buildStatGroups(statistics: MatchStatistic[]) {
+  const byType = new Map<string, MatchStatistic>()
+  for (const row of statistics) {
+    // The provider sometimes repeats a stat (a partial count, then the full one): keep the larger.
+    const previous = byType.get(row.type)
+    if (!previous || statNumber(row.home) + statNumber(row.away) >= statNumber(previous.home) + statNumber(previous.away)) byType.set(row.type, row)
+  }
+  for (const [alias, main] of Object.entries(STAT_ALIASES)) {
+    if (byType.has(alias) && byType.has(main)) byType.delete(alias)
+  }
+  const total = byType.get("Passes Total")
+  const accurate = byType.get("Passes Accurate")
+  if (total && accurate && !byType.has("Passes %")) {
+    const pct = (ok: string | null, all: string | null) => (statNumber(all) ? `${Math.round((statNumber(ok) / statNumber(all)) * 100)}%` : null)
+    byType.set("Passes %", { type: "Passes %", home: pct(accurate.home, total.home), away: pct(accurate.away, total.away) })
+  }
+  const possession = byType.get("Ball Possession") || null
+  byType.delete("Ball Possession")
+
+  const groups = new Map<string, Array<{ label: string; home: string | null; away: string | null; order: number }>>()
+  for (const row of byType.values()) {
+    const def = STAT_DEFS[row.type] || STAT_DEFS[STAT_ALIASES[row.type] || ""]
+    const group = def?.group || "อื่นๆ"
+    if (!groups.has(group)) groups.set(group, [])
+    groups.get(group)!.push({ label: def?.label || row.type, home: row.home, away: row.away, order: def?.order ?? 99 })
+  }
+  return {
+    possession,
+    groups: STAT_GROUPS.filter((name) => groups.has(name)).map((name) => ({
+      name,
+      rows: groups.get(name)!.sort((left, right) => left.order - right.order),
+    })),
+  }
+}
+
+function StatCompareRow({ label, home, away }: { label: string; home: string | null; away: string | null }) {
+  const homeValue = statNumber(home)
+  const awayValue = statNumber(away)
+  const max = Math.max(homeValue, awayValue, 1)
+  const homeLeads = homeValue > awayValue
+  const awayLeads = awayValue > homeValue
+  return (
+    <div className="py-2.5">
+      <div className="grid grid-cols-[56px_1fr_56px] items-center gap-2 text-sm">
+        <span
+          className={cn(
+            "justify-self-start rounded-full px-2 py-0.5 font-score text-base font-bold tabular-nums",
+            homeLeads ? "bg-primary text-white" : "text-foreground",
+          )}
+        >
+          {home ?? "-"}
+        </span>
+        <span className="text-center text-[13px] font-medium text-muted-foreground">{label}</span>
+        <span
+          className={cn(
+            "justify-self-end rounded-full px-2 py-0.5 font-score text-base font-bold tabular-nums",
+            awayLeads ? "bg-foreground text-background" : "text-foreground",
+          )}
+        >
+          {away ?? "-"}
+        </span>
+      </div>
+      <div className="mt-1.5 grid grid-cols-2 gap-1.5">
+        <div className="flex h-1.5 justify-end overflow-hidden rounded-full bg-muted">
+          <div className={cn("h-full rounded-full", homeLeads ? "bg-primary" : "bg-primary/35")} style={{ width: `${(homeValue / max) * 100}%` }} />
+        </div>
+        <div className="flex h-1.5 overflow-hidden rounded-full bg-muted">
+          <div className={cn("h-full rounded-full", awayLeads ? "bg-foreground/80" : "bg-foreground/25")} style={{ width: `${(awayValue / max) * 100}%` }} />
+        </div>
+      </div>
     </div>
   )
 }
@@ -1376,27 +1595,59 @@ function StatisticsPanel({
   if (!providerStats.length && !eventStats.length) {
     return (
       <EmptyDetailState
-        title="ยังไม่มีสถิติจากผู้ให้บริการ"
-        description="หน้านี้ไม่สร้าง possession, shots หรือ xG ปลอม จะแสดงเฉพาะข้อมูลจริงที่ provider ส่งมา"
+        title="ยังไม่มีสถิติของแมตช์นี้"
+        description="เราแสดงเฉพาะสถิติจริงจากผู้ให้บริการ ไม่สร้างตัวเลขขึ้นเอง"
       />
     )
   }
 
+  const { possession, groups } = providerStats.length
+    ? buildStatGroups(providerStats)
+    : { possession: null, groups: [{ name: "จากเหตุการณ์ในเกม", rows: eventStats.map((row) => ({ label: row.label, home: String(row.home), away: String(row.away), order: 0 })) }] }
+  const homePossession = possession ? statNumber(possession.home) : 0
+  const awayPossession = possession ? statNumber(possession.away) : 0
+  const possessionTotal = homePossession + awayPossession || 1
+
   return (
-    <div className="mx-auto max-w-2xl rounded-[14px] border border-border bg-muted/35 p-5">
-      <h3 className="text-base font-black">{providerStats.length ? "สถิติจากผู้ให้บริการ" : "สถิติจากเหตุการณ์จริง"}</h3>
-      <div className="mt-5 space-y-4">
-        {providerStats.length
-          ? providerStats.map((row) => <ProviderStatisticRow key={row.type} row={row} />)
-          : eventStats.map((row) => <EventStatBar key={row.label} row={row} />)}
+    <div className="overflow-hidden rounded-[16px] border border-border bg-card">
+      <PanelTeamsHeader match={match} title="สถิติการแข่งขัน" />
+
+      {possession ? (
+        <div className="border-b border-border px-4 py-5 sm:px-6">
+          <p className="text-center text-xs font-semibold text-muted-foreground">ครองบอล</p>
+          <div className="mt-2 flex items-end justify-between">
+            <span className={cn("font-score text-3xl font-bold tabular-nums", homePossession >= awayPossession ? "text-primary" : "text-foreground/70")}>
+              {possession.home}
+            </span>
+            <span className={cn("font-score text-3xl font-bold tabular-nums", awayPossession > homePossession ? "text-foreground" : "text-foreground/60")}>
+              {possession.away}
+            </span>
+          </div>
+          <div className="mt-2 flex h-3 gap-1 overflow-hidden rounded-full">
+            <div className="h-full rounded-l-full bg-primary" style={{ width: `${(homePossession / possessionTotal) * 100}%` }} />
+            <div className="h-full flex-1 rounded-r-full bg-foreground/75" />
+          </div>
+        </div>
+      ) : null}
+
+      <div className="divide-y divide-border">
+        {groups.map((group) => (
+          <section key={group.name} className="px-4 py-4 sm:px-6">
+            <h3 className="mb-1 text-xs font-bold uppercase tracking-wide text-primary">{group.name}</h3>
+            {group.rows.map((row) => (
+              <StatCompareRow key={row.label} label={row.label} home={row.home} away={row.away} />
+            ))}
+          </section>
+        ))}
       </div>
+      <p className="border-t border-border px-4 py-3 text-center text-[11px] text-muted-foreground sm:px-6">ข้อมูลจากผู้ให้บริการสถิติ อาจอัปเดตช้ากว่าการแข่งขันจริงเล็กน้อย</p>
     </div>
   )
 }
 
 type LineupPlayer = { id?: number; name?: string; number?: number; pos?: string }
 
-type PlayerMarks = { goals: number; yellow: boolean; red: boolean; subOut?: number; subIn?: number }
+type PlayerMarks = { goals: number; yellow: boolean; red: boolean; subOut?: number; subIn?: number; replaced?: string; replacedBy?: string }
 
 // Events and lineups spell names differently ("J. P. van Hecke" vs "Jan Paul van Hecke"),
 // so players are matched on their accent-free surname.
@@ -1432,8 +1683,14 @@ function buildPlayerMarks(events: MatchEvent[]) {
       // Provider convention: player = the one going off, assist = the one coming on.
       const out = get(event.player?.name)
       const incoming = get(event.assist?.name)
-      if (out) out.subOut = minute
-      if (incoming) incoming.subIn = minute
+      if (out) {
+        out.subOut = minute
+        if (event.assist?.name) out.replacedBy = event.assist.name
+      }
+      if (incoming) {
+        incoming.subIn = minute
+        if (event.player?.name) incoming.replaced = event.player.name
+      }
     }
   }
   return marks
@@ -1555,11 +1812,18 @@ function BenchList({ team, logo, data, marks }: { team: string; logo: string; da
             return (
               <li key={`${player.id ?? player.name}-${index}`} className="flex items-center gap-3 py-2 text-sm">
                 <span className="w-6 shrink-0 text-center text-xs font-bold tabular-nums text-muted-foreground">{player.number ?? "-"}</span>
-                <span className={cn("min-w-0 flex-1 truncate", mark?.subIn != null ? "font-semibold" : "text-muted-foreground")}>{player.name || "-"}</span>
+                <span className="min-w-0 flex-1">
+                  <span className={cn("block truncate", mark?.subIn != null ? "font-semibold" : "text-muted-foreground")}>{player.name || "-"}</span>
+                  {mark?.replaced ? (
+                    <span className="flex items-center gap-1 truncate text-[11px] text-muted-foreground">
+                      <span className="text-red-600">▼</span>แทน {mark.replaced}
+                    </span>
+                  ) : null}
+                </span>
                 {mark?.goals ? <span className="text-xs">⚽{mark.goals > 1 ? mark.goals : ""}</span> : null}
                 {mark?.red || mark?.yellow ? <span className={cn("h-3.5 w-2.5 rounded-[2px]", mark.red ? "bg-red-600" : "bg-yellow-400")} /> : null}
                 {mark?.subIn != null ? (
-                  <span className="shrink-0 rounded-full bg-green-600/15 px-2 py-0.5 text-[11px] font-bold text-green-700 dark:text-green-400">ลงสนาม {mark.subIn}'</span>
+                  <span className="shrink-0 rounded-full bg-green-600/15 px-2 py-0.5 text-[11px] font-bold text-green-700 dark:text-green-400">▲ ลงสนาม {mark.subIn}'</span>
                 ) : null}
               </li>
             )
