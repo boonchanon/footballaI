@@ -243,11 +243,24 @@ export async function buildMatchFacts(matchId: string) {
   let redCards: Array<{ minute: number | null; team: string; player: string }> = []
   let matchStats: Array<{ stat: string; home: string; away: string }> = []
   let halfTime: string | null = null
+  let eventsComplete = true
   if (finished || fixture.status?.isLive) {
-    const [events, statistics] = await Promise.all([
-      footballService.getFixtureEvents(String(fixture.id)).catch(() => []) as Promise<any[]>,
-      footballService.getFixtureStatistics(String(fixture.id)).catch(() => []) as Promise<any[]>,
-    ])
+    const load = () =>
+      Promise.all([
+        footballService.getFixtureEvents(String(fixture.id)).catch(() => []) as Promise<any[]>,
+        footballService.getFixtureStatistics(String(fixture.id)).catch(() => []) as Promise<any[]>,
+      ])
+    let [events, statistics] = await load()
+    // The provider sometimes answers with no events for a moment (right after full time or on a
+    // failed call). Ask once more before writing a story without the goals.
+    const scoredGoals = Number(fixture.goals.home || 0) + Number(fixture.goals.away || 0)
+    const goalEvents = (list: any[]) => list.filter((event) => String(event?.type) === "Goal").length
+    if (goalEvents(events) < scoredGoals || !statistics.length) {
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      const [retryEvents, retryStatistics] = await load()
+      if (goalEvents(retryEvents) >= goalEvents(events)) events = retryEvents
+      if (retryStatistics.length > statistics.length) statistics = retryStatistics
+    }
     let homeGoals = 0
     let awayGoals = 0
     goals = events
@@ -278,7 +291,9 @@ export async function buildMatchFacts(matchId: string) {
       leader = now
     }
     const firstHalf = goals.filter((goal) => Number(goal.minute || 0) <= 45)
-    halfTime = finished ? `${firstHalf.filter((goal) => sameTeam(goal.team, home)).length}-${firstHalf.filter((goal) => !sameTeam(goal.team, home)).length}` : null
+    eventsComplete = goals.length === scoredGoals
+    // Only state a half-time score when every goal is accounted for; otherwise it may be wrong.
+    halfTime = finished && eventsComplete ? `${firstHalf.filter((goal) => sameTeam(goal.team, home)).length}-${firstHalf.filter((goal) => !sameTeam(goal.team, home)).length}` : null
     redCards = events
       .filter((event) => String(event?.type) === "Card" && /red/i.test(String(event?.detail || "")))
       .map((event) => ({ minute: event?.time?.elapsed ?? null, team: String(event?.team?.name || ""), player: String(event?.player?.name || "") }))
@@ -304,6 +319,7 @@ export async function buildMatchFacts(matchId: string) {
       phase: finished ? "finished" : fixture.status?.isLive ? "live" : "upcoming",
       score: finished || fixture.status?.isLive ? `${fixture.goals.home}-${fixture.goals.away}` : null,
       halfTime,
+      eventsComplete,
       storyline,
       goals,
       redCards,
@@ -353,7 +369,14 @@ export async function getMatchSnapshot(matchId: string) {
   if (!facts) return null
   // A new key per phase/score, so the story is rewritten after kickoff and at full time.
   const key = `ai-snap:v3:match:${facts.match.id}:${facts.match.phase}:${facts.match.score || "-"}`
-  const maxAge = facts.match.phase === "finished" ? 30 * 24 * 3600 * 1000 : facts.match.phase === "live" ? 10 * 60 * 1000 : 6 * 3600 * 1000
+  // Without every goal event the write-up is thin, so look again in a few minutes.
+  const maxAge = !facts.match.eventsComplete
+    ? 3 * 60 * 1000
+    : facts.match.phase === "finished"
+      ? 30 * 24 * 3600 * 1000
+      : facts.match.phase === "live"
+        ? 10 * 60 * 1000
+        : 6 * 3600 * 1000
   return cached<MatchFacts>(key, maxAge, async () => {
     const task =
       facts.match.phase === "finished"

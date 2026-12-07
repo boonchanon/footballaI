@@ -14,6 +14,9 @@ export type PredictionAccessProduct = {
   credits: number | null
 }
 
+// Coins every new account gets once on sign-up (granted in lib/server/tokens.ts).
+export const WELCOME_BONUS_TOKENS = 5
+
 export const PREDICTION_ACCESS_PRODUCTS: PredictionAccessProduct[] = [
   {
     code: "prediction_5_matches",

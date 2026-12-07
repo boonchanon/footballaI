@@ -952,18 +952,24 @@ function mapFixtureEventItem(item: any) {
     })
   }
 
-  for (const sub of Array.isArray(item.substitutions) ? item.substitutions : []) {
-    const isHome = Boolean(sub.home_team)
+  // AllSportsAPI lists substitutions under `substitutes`: { time, home_scorer: { in, out }, away_scorer }
+  // where the side without a change is an empty array. Event convention: player = off, assist = on.
+  for (const sub of Array.isArray(item.substitutes) ? item.substitutes : []) {
+    const homeChange = sub?.home_scorer && !Array.isArray(sub.home_scorer) ? sub.home_scorer : null
+    const awayChange = sub?.away_scorer && !Array.isArray(sub.away_scorer) ? sub.away_scorer : null
+    const change = homeChange || awayChange
+    if (!change || (!change.in && !change.out)) continue
+    const isHome = Boolean(homeChange)
     events.push({
       time: { elapsed: sub.time ? Number.parseInt(String(sub.time), 10) || null : null },
       team: {
         id: isHome ? homeTeamId : awayTeamId,
         name: isHome ? homeTeamName : awayTeamName,
       },
-      player: { name: String(sub.home_player || sub.away_player || "") },
-      assist: { name: String(sub.substitution || "") || null },
+      player: { name: String(change.out || "") },
+      assist: { name: change.in ? String(change.in) : null },
       type: "subst",
-      detail: String(sub.substitution || ""),
+      detail: "Substitution",
     })
   }
 
