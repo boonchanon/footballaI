@@ -1,8 +1,8 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import Image from "next/image"
-import { ChevronLeft, ChevronRight, ImageOff } from "lucide-react"
+import { ChevronLeft, ChevronRight } from "lucide-react"
+import { NewsImage } from "@/components/news-image"
 
 interface NewsArticle {
   id: string
@@ -30,26 +30,7 @@ const categoryLabels: Record<string, string> = {
 }
 
 function HeroImage({ src, alt }: { src: string; alt: string }) {
-  const [error, setError] = useState(false)
-
-  if (error || !src) {
-    return (
-      <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-muted to-background">
-        <ImageOff className="h-12 w-12 text-muted-foreground/30" />
-      </div>
-    )
-  }
-
-  return (
-    <Image
-      src={src}
-      alt={alt}
-      fill
-      className="object-cover"
-      onError={() => setError(true)}
-      unoptimized={src.startsWith("http")}
-    />
-  )
+  return <NewsImage src={src} alt={alt} eager />
 }
 
 const SLIDE_DURATION = 6000

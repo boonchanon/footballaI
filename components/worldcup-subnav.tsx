@@ -63,7 +63,7 @@ export function WorldcupSubnav() {
                     <div className="flex items-center gap-2">
                       <p className={`font-semibold ${isActive ? "text-foreground dark:text-white" : "text-foreground/90 dark:text-white/90"}`}>{link.label}</p>
                       {isActive ? (
-                        <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-black">
+                        <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-semibold text-primary-foreground">
                           หน้านี้
                         </span>
                       ) : null}

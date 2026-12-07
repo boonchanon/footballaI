@@ -8,6 +8,7 @@ import { Flame, Loader2, MessagesSquare, Newspaper, Play, Shield, Trophy } from 
 import { fetchJson } from "@/lib/api-client"
 import { teamNameTh } from "@/lib/team-names-th"
 import { cn } from "@/lib/utils"
+import { NewsImage } from "@/components/news-image"
 
 const THAI_TIME_ZONE = "Asia/Bangkok"
 const fetcher = (url: string) => fetch(url).then((res) => res.json())
@@ -516,15 +517,9 @@ export function CommunityHighlightsPanel({ items, fixtures, limit = 5 }: { items
 type NewsArticle = { id: string; title: string; titleEn?: string; url: string; image?: string; source?: string; timeAgo?: string }
 
 function NewsThumb({ src }: { src?: string }) {
-  const [failed, setFailed] = useState(false)
   return (
-    <span className="relative flex h-14 w-[72px] shrink-0 items-center justify-center overflow-hidden rounded-[8px] bg-muted">
-      {src && !failed ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={src} alt="" loading="lazy" onError={() => setFailed(true)} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
-      ) : (
-        <Newspaper className="h-5 w-5 text-muted-foreground" />
-      )}
+    <span className="relative block h-14 w-[72px] shrink-0 overflow-hidden rounded-[8px] bg-muted">
+      <NewsImage src={src} alt="" className="transition duration-300 group-hover:scale-105" />
     </span>
   )
 }

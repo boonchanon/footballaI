@@ -9,6 +9,7 @@ import { ArrowRight, Clock3, Newspaper, Sparkles, Target, Trophy } from "lucide-
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
+import { NEWS_FALLBACK_IMAGE, NewsImage } from "@/components/news-image"
 
 type NewsArticle = {
   id: string
@@ -301,13 +302,7 @@ export function WorldcupPortalSection() {
                 {latestNews.slice(0, 2).map((item) => (
                   <Card key={item.id} className="overflow-hidden border-border/60 bg-background">
                     <div className="relative aspect-[16/10]">
-                      <Image
-                        src={item.image || "/worldcup-2026-popup-bg.jpg"}
-                        alt={item.title}
-                        fill
-                        className="object-cover"
-                        unoptimized={item.image?.startsWith("http")}
-                      />
+                      <NewsImage src={item.image} alt={item.title} fallback={NEWS_FALLBACK_IMAGE.worldcup} />
                     </div>
                     <CardContent className="space-y-3 p-4">
                       <p className="text-xs text-muted-foreground">{item.timeAgo}</p>
@@ -419,13 +414,7 @@ export function WorldcupPortalSection() {
                   {photoCards.slice(0, 6).map((item) => (
                     <Link key={item.id} href={item.url} target="_blank" className="group block overflow-hidden rounded-2xl">
                       <div className="relative aspect-square">
-                        <Image
-                          src={item.image || "/worldcup-2026-popup-bg.jpg"}
-                          alt={item.title}
-                          fill
-                          className="object-cover transition-transform duration-300 group-hover:scale-105"
-                          unoptimized={item.image?.startsWith("http")}
-                        />
+                        <NewsImage src={item.image} alt={item.title} fallback={NEWS_FALLBACK_IMAGE.worldcup} className="transition-transform duration-300 group-hover:scale-105" />
                       </div>
                     </Link>
                   ))}

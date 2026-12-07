@@ -1,3 +1,4 @@
+import { createHash } from "crypto"
 import { NextRequest, NextResponse, after } from "next/server"
 
 import { formatDateThai, getTimeAgoThai } from "@/lib/sportmonks"
@@ -363,7 +364,8 @@ async function fetchRealNews(topic: NewsTopic): Promise<NewsArticle[]> {
       const descriptionEn = article.description || ""
 
       return {
-        id: `${topic}-${index}-${new Date(article.publishedAt).getTime() || Date.now()}`,
+        // Stable per article, so saved/bookmarked news keeps working as the list grows.
+        id: `${topic}-${createHash("sha1").update(String(article.url || article.title)).digest("hex").slice(0, 16)}`,
         title: sanitizeThaiText(translated?.titleThai, translateWithDictionary(titleEn)),
         titleEn,
         description: sanitizeThaiText(translated?.descriptionThai, translateWithDictionary(descriptionEn)),
@@ -575,8 +577,13 @@ function refreshNews(topic: NewsTopic) {
   if (running) return running
   const task = fetchRealNews(topic)
     .then((articles) => localizeArticles(articles))
-    .then(async (articles) => {
-      if (articles.length > 0) await saveLastGood(`news:${topic}`, articles)
+    .then(async (fresh) => {
+      if (fresh.length === 0) return fresh
+      // GNews returns only the latest 10 per call, so keep earlier headlines too instead of
+      // replacing them: the list grows to a few days' worth without spending more API calls.
+      const stored = await readLastGood<NewsArticle[]>(`news:${topic}`)
+      const articles = mergeNews(fresh, stored?.value || [])
+      await saveLastGood(`news:${topic}`, articles)
       return articles
     })
     .catch((error) => {
@@ -586,6 +593,36 @@ function refreshNews(topic: NewsTopic) {
     .finally(() => refreshing.delete(topic))
   refreshing.set(topic, task)
   return task
+}
+
+const NEWS_KEEP_MAX = 60
+const NEWS_KEEP_DAYS = 7
+
+function newsKey(article: NewsArticle) {
+  return (article.url && article.url !== "#" ? article.url.split("?")[0] : article.titleEn || article.title).toLowerCase()
+}
+
+// Newest batch first, older stored headlines after it; duplicates (same link or headline) and
+// anything older than a week are dropped.
+function mergeNews(fresh: NewsArticle[], stored: NewsArticle[]) {
+  const cutoff = Date.now() - NEWS_KEEP_DAYS * 24 * 60 * 60 * 1000
+  const seen = new Set<string>()
+  const seenTitles = new Set<string>()
+  const merged: NewsArticle[] = []
+  for (const article of [...fresh, ...stored]) {
+    const key = newsKey(article)
+    const title = String(article.titleEn || article.title).trim().toLowerCase()
+    if (seen.has(key) || seenTitles.has(title)) continue
+    const published = new Date(article.publishedAt).getTime()
+    if (Number.isFinite(published) && published < cutoff) continue
+    seen.add(key)
+    seenTitles.add(title)
+    merged.push(article)
+  }
+  return merged
+    .sort((a, b) => new Date(b.publishedAt).getTime() - new Date(a.publishedAt).getTime())
+    .slice(0, NEWS_KEEP_MAX)
+    .map((article, index) => ({ ...article, isFeatured: index === 0 }))
 }
 
 function sortNews(articles: NewsArticle[]) {

@@ -1144,8 +1144,8 @@ function LockedPredictionPreview({
 
       <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-b from-card/40 via-card/75 to-card/95 p-5 dark:from-[#0b1316]/40 dark:via-[#0b1316]/75 dark:to-[#0b1316]/95">
         <div className="max-w-sm text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-white shadow-lg shadow-primary/30">
-            <Lock className="h-6 w-6 text-brand-accent" />
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg shadow-primary/30">
+            <Lock className="h-6 w-6 text-brand-accent dark:text-primary-foreground" />
           </div>
           <p className="mt-4 font-display text-xl font-bold text-foreground dark:text-white sm:text-2xl">
             {isGuest ? "สมัครฟรีเพื่อดูผลทำนาย" : "ผลทำนายคู่นี้ถูกล็อกอยู่"}

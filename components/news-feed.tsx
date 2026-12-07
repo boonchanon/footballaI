@@ -4,11 +4,11 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { ArrowRight, Clock, RefreshCw, Loader2, Newspaper } from "lucide-react"
 import Link from "next/link"
-import Image from "next/image"
 import useSWR from "swr"
 import { useState } from "react"
 
 import { backendFetcher } from "@/lib/api-client"
+import { NewsImage } from "@/components/news-image"
 
 interface NewsItem {
   id: string
@@ -142,8 +142,3 @@ export function NewsFeed() {
 
 // News sites sometimes serve broken images (bad certificate, hotlink blocking); fall back to
 // our own picture instead of showing an empty box with the alt text.
-function NewsImage({ src, alt, className }: { src?: string; alt: string; className?: string }) {
-  const [failed, setFailed] = useState(false)
-  const url = !src || failed ? "/football-stadium-night-lights-premier-league.jpg" : src
-  return <Image src={url} alt={alt} fill unoptimized={url.startsWith("http")} onError={() => setFailed(true)} className={className} />
-}
