@@ -1,13 +1,13 @@
 "use client"
 
 import useSWR from "swr"
-import Image from "next/image"
 import Link from "next/link"
 import { ArrowRight, Clock3, Loader2, Newspaper, Sparkles, WandSparkles } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
+import { NEWS_FALLBACK_IMAGE, NewsImage } from "@/components/news-image"
 
 type NewsArticle = {
   id: string
@@ -81,7 +81,7 @@ export function WorldcupNewsSection() {
           <div className="grid gap-6 lg:grid-cols-[1.45fr_0.95fr]">
             <Card className="overflow-hidden rounded-[30px] border-border/70 bg-card/80 py-0 shadow-[0_24px_60px_rgba(114,95,57,0.12)] dark:border-white/10 dark:bg-black/20 dark:shadow-[0_24px_60px_rgba(0,0,0,0.18)]">
               <div className="relative aspect-[16/9]">
-                <Image src={featured.image || "/worldcup-2026-popup-bg.jpg"} alt={featured.title} fill className="object-cover" unoptimized={featured.image?.startsWith("http")} />
+                <NewsImage src={featured.image} alt={featured.title} fallback={NEWS_FALLBACK_IMAGE.worldcup} />
                 <div className="absolute inset-0 bg-gradient-to-t from-background via-background/10 to-transparent dark:from-black/90 dark:via-black/25" />
                 <div className="absolute inset-x-0 bottom-0 p-6 md:p-8">
                   <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -115,7 +115,7 @@ export function WorldcupNewsSection() {
                 <Card key={article.id} className="rounded-[24px] border-border/70 bg-card/80 py-0 dark:border-white/10 dark:bg-black/20">
                   <CardContent className="flex gap-4 p-4">
                     <div className="relative h-24 w-28 shrink-0 overflow-hidden rounded-xl bg-muted">
-                      <Image src={article.image || "/worldcup-2026-popup-bg.jpg"} alt={article.title} fill className="object-cover" unoptimized={article.image?.startsWith("http")} />
+                      <NewsImage src={article.image} alt={article.title} fallback={NEWS_FALLBACK_IMAGE.worldcup} />
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="mb-2 flex flex-wrap items-center gap-2">

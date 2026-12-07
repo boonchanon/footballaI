@@ -60,7 +60,7 @@ export function LoginPromptHost() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="w-[calc(100%-2rem)] max-w-[400px] gap-0 overflow-hidden rounded-[28px] border-border p-0 shadow-2xl sm:max-w-[400px] [&>[data-slot=dialog-close]]:text-white [&>[data-slot=dialog-close]]:opacity-80">
-        <div className="relative overflow-hidden bg-primary px-6 pb-7 pt-8 text-center text-white">
+        <div className="relative overflow-hidden bg-primary px-6 pb-7 pt-8 text-center text-white dark:bg-[#123d22]">
           <div className="pointer-events-none absolute -right-10 -top-12 h-40 w-40 rounded-full bg-brand-accent/25 blur-2xl" />
           <div className="pointer-events-none absolute -bottom-16 -left-10 h-40 w-40 rounded-full bg-white/10 blur-2xl" />
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-white/15" />
@@ -95,9 +95,9 @@ export function LoginPromptHost() {
             <Link
               href={`/register${nextParam}`}
               onClick={() => setOpen(false)}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-white transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-primary text-sm font-semibold text-primary-foreground transition hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2"
             >
-              <Sparkles className="h-4 w-4 text-brand-accent" />
+              <Sparkles className="h-4 w-4 text-brand-accent dark:text-primary-foreground" />
               สมัครสมาชิกฟรี
             </Link>
             <Link

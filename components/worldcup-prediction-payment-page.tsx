@@ -357,7 +357,7 @@ export function WorldcupPredictionPaymentPage({
           "border-primary/25 bg-[linear-gradient(180deg,rgba(184,255,0,0.18),rgba(10,14,12,0.96))] text-white shadow-[0_24px_80px_rgba(184,255,0,0.16)]",
         title: (
           <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-black">
+            <span className="flex h-10 w-10 items-center justify-center rounded-full bg-primary text-primary-foreground">
               <CheckCircle2 className="h-5 w-5" />
             </span>
             <span className="text-base font-semibold">ชำระเงินสำเร็จ</span>

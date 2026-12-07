@@ -52,6 +52,8 @@ import {
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { requestLogin, requestLoginFor } from "@/components/login-prompt"
+import { CommunityPostModal } from "@/components/community-post-modal"
+import { CommunityFootballWidget } from "@/components/community-football-widget"
 import { useToast } from "@/hooks/use-toast"
 import { fetchJson } from "@/lib/api-client"
 import { useAuthSession } from "@/hooks/use-auth-session"
@@ -628,6 +630,9 @@ export default function CommunityPage() {
   const [activeStoryDurationMs, setActiveStoryDurationMs] = useState(15000)
   const [storyPreviewUrls, setStoryPreviewUrls] = useState<Record<string, string>>({})
   const activeStoryVideoRef = useRef<HTMLVideoElement | null>(null)
+  // Post opened in the popup (?post=<id>); `pushed` = we added the history entry, so closing goes back.
+  const [openPost, setOpenPost] = useState<{ id: string; focus: boolean } | null>(null)
+  const postHistoryPushedRef = useRef(false)
   const [postPreviewUrls, setPostPreviewUrls] = useState<Record<string, string>>({})
   const previousUnreadMessagesRef = useRef(0)
   const previousUnreadActivityRef = useRef(0)
@@ -803,6 +808,8 @@ export default function CommunityPage() {
     const currentFeed = params.get("feed")
     const queryMatchId = params.get("matchId")
     const composeMode = params.get("compose")
+    const linkedPostId = params.get("post")
+    if (linkedPostId) setOpenPost({ id: linkedPostId, focus: false })
     if (currentFeed && feedTabs.some((tab) => tab.id === currentFeed)) {
       setFeedTab(currentFeed as FeedTab)
     }
@@ -825,6 +832,9 @@ export default function CommunityPage() {
       const nextParams = new URLSearchParams(window.location.search)
       const nextFeed = nextParams.get("feed")
       setFeedTab(feedTabs.some((tab) => tab.id === nextFeed) ? (nextFeed as FeedTab) : "latest")
+      const nextPostId = nextParams.get("post")
+      postHistoryPushedRef.current = false
+      setOpenPost(nextPostId ? { id: nextPostId, focus: false } : null)
     }
 
     window.addEventListener("popstate", handlePopState)
@@ -1170,6 +1180,38 @@ export default function CommunityPage() {
     if (token) return true
     requestLoginFor(description)
     return false
+  }
+
+  function openPostModal(postId: string, focus = false) {
+    setOpenPost({ id: postId, focus })
+    const params = new URLSearchParams(window.location.search)
+    if (params.get("post") === postId) return
+    params.set("post", postId)
+    window.history.pushState({}, "", `${window.location.pathname}?${params.toString()}`)
+    postHistoryPushedRef.current = true
+  }
+
+  function closePostModal() {
+    setOpenPost(null)
+    if (postHistoryPushedRef.current) {
+      postHistoryPushedRef.current = false
+      window.history.back()
+      return
+    }
+    // Opened from a shared ?post= link: drop the parameter without leaving the feed.
+    const params = new URLSearchParams(window.location.search)
+    params.delete("post")
+    const search = params.toString()
+    window.history.replaceState({}, "", `${window.location.pathname}${search ? `?${search}` : ""}`)
+  }
+
+  // Plain clicks open the popup; ctrl/cmd/middle-click still open the full post page in a new tab.
+  function postLinkClick(postId: string, focus = false) {
+    return (event: React.MouseEvent<HTMLAnchorElement>) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      openPostModal(postId, focus)
+    }
   }
 
   function changeFeedTab(nextFeed: FeedTab) {
@@ -3602,9 +3644,9 @@ export default function CommunityPage() {
                 </button>
                 <Link href="/community/messages" className="relative inline-flex h-11 w-11 items-center justify-center rounded-full border border-border bg-card text-foreground transition hover:bg-accent-soft" aria-label="Open messages">
                   <MessageSquare className="h-5 w-5" />
-                  {totalUnreadMessages ? <span className="absolute -right-1 -top-1 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-black">{totalUnreadMessages > 9 ? "9+" : totalUnreadMessages}</span> : null}
+                  {totalUnreadMessages ? <span className="absolute -right-1 -top-1 rounded-full bg-primary px-1.5 py-0.5 text-[10px] font-bold text-primary-foreground">{totalUnreadMessages > 9 ? "9+" : totalUnreadMessages}</span> : null}
                 </Link>
-                <Button onClick={() => setShowCreatePost(true)} className="h-11 rounded-full px-5 font-semibold text-black">
+                <Button onClick={() => setShowCreatePost(true)} className="h-11 rounded-full px-5 font-semibold text-primary-foreground">
                   <Plus className="mr-2 h-4 w-4" />
                   สร้างโพสต์
                 </Button>
@@ -3733,7 +3775,7 @@ export default function CommunityPage() {
                       setShowCreatePost(true)
                       setComposerTool("general")
                     }}
-                    className="h-9 rounded-full px-5 text-sm font-semibold text-black"
+                    className="h-9 rounded-full px-5 text-sm font-semibold text-primary-foreground"
                   >
                     โพสต์
                   </Button>
@@ -4080,7 +4122,7 @@ export default function CommunityPage() {
                             </DropdownMenu>
                           </div>
 
-                          <Link href={`/community/${post.id}`} className="mt-3 block">
+                          <Link href={`/community/${post.id}`} onClick={postLinkClick(post.id)} className="mt-3 block">
                             <h3 className="text-[15px] font-semibold leading-snug text-foreground transition-colors hover:text-primary sm:text-base">
                               {splitTitle(post.title).tag ? (
                                 <span className="mr-1.5 inline-flex -translate-y-px rounded-md bg-primary/10 px-1.5 py-0.5 align-middle text-[11px] font-bold text-primary">
@@ -4199,7 +4241,7 @@ export default function CommunityPage() {
                           })() : null}
 
                           {cover ? (
-                            <Link href={`/community/${post.id}`} className="relative mt-3 block aspect-[16/9] max-h-[340px] w-full overflow-hidden rounded-[12px] bg-muted">
+                            <Link href={`/community/${post.id}`} onClick={postLinkClick(post.id)} className="relative mt-3 block aspect-[16/9] max-h-[340px] w-full overflow-hidden rounded-[12px] bg-muted">
                               {/* Whole picture, never cropped; a blurred copy fills the sides. */}
                               <Image src={cover} alt="" aria-hidden fill className="scale-110 object-cover opacity-60 blur-2xl" unoptimized />
                               <Image src={cover} alt={post.title} fill className="object-contain" unoptimized />
@@ -4283,7 +4325,7 @@ export default function CommunityPage() {
                             </span>
                             <span className="flex items-center gap-3">
                               {post.comments ? (
-                                <Link href={`/community/${post.id}`} className="hover:underline">
+                                <Link href={`/community/${post.id}`} onClick={postLinkClick(post.id)} className="hover:underline">
                                   {post.comments} ความคิดเห็น
                                 </Link>
                               ) : null}
@@ -4302,7 +4344,7 @@ export default function CommunityPage() {
                               onReact={(reaction) => void handleLike(post.id, reaction)}
                               className={feedActionClass}
                             />
-                            <Link href={`/community/${post.id}`} className={feedActionClass}>
+                            <Link href={`/community/${post.id}`} onClick={postLinkClick(post.id, true)} className={feedActionClass}>
                               <MessageCircle className="h-4 w-4" />
                               คอมเมนต์
                             </Link>
@@ -4350,6 +4392,8 @@ export default function CommunityPage() {
           </main>
 
           <aside className="hidden space-y-4 xl:block">
+            <CommunityFootballWidget fixtures={liveFixtures} />
+
             <Card className={communityPanelClass}>
               <CardHeader className="px-4 pb-2 pt-4">
                 <div className="flex items-center justify-between">
@@ -4494,6 +4538,37 @@ export default function CommunityPage() {
             <CommunityNewsPanel limit={5} />
           </aside>
         </div>
+
+        {(() => {
+          const modalPost = openPost ? posts.find((item) => item.id === openPost.id) || null : null
+          return (
+            <CommunityPostModal
+              postId={openPost?.id || null}
+              preview={modalPost ? { ...modalPost, images: getPostImages(modalPost) } : null}
+              token={token}
+              viewer={user ? { id: user.id, name: user.name, avatar: user.avatar } : null}
+              focusComposer={Boolean(openPost?.focus)}
+              onClose={closePostModal}
+              onCommentsChanged={() => void mutate()}
+              actions={
+                modalPost ? (
+                  <div className="grid grid-cols-2 gap-1 text-sm text-muted-foreground">
+                    <ReactionButton
+                      myReaction={modalPost.myReaction || (modalPost.isLiked ? "like" : null)}
+                      busy={likingPostId === modalPost.id}
+                      onReact={(reaction) => void handleLike(modalPost.id, reaction)}
+                      className={feedActionClass}
+                    />
+                    <button type="button" onClick={() => void shareLink(modalPost)} className={feedActionClass}>
+                      <Copy className="h-4 w-4" />
+                      คัดลอกลิงก์
+                    </button>
+                  </div>
+                ) : null
+              }
+            />
+          )
+        })()}
     </div>
   )
 }

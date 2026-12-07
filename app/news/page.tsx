@@ -1,10 +1,9 @@
 ﻿"use client"
 
-import { useMemo, useState } from "react"
-import Image from "next/image"
+import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import useSWR from "swr"
-import { Bookmark, Clock, Filter, ImageOff, Loader2, MessageSquareShare, Newspaper, RefreshCw, TrendingUp } from "lucide-react"
+import { Bookmark, Clock, Filter, Loader2, MessageSquareShare, Newspaper, RefreshCw, TrendingUp } from "lucide-react"
 
 import { Footer } from "@/components/footer"
 import { Navigation } from "@/components/navigation"
@@ -18,6 +17,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { NewsImage } from "@/components/news-image"
 
 interface NewsArticle {
   id: string
@@ -92,28 +92,7 @@ function buildCommunityNewsPostPayload(article: NewsArticle) {
   }
 }
 
-function NewsImage({ src, alt }: { src: string; alt: string }) {
-  const [error, setError] = useState(false)
-
-  if (error || !src) {
-    return (
-      <div className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-primary/20 to-muted">
-        <ImageOff className="h-10 w-10 text-muted-foreground/50" />
-      </div>
-    )
-  }
-
-  return (
-    <Image
-      src={src || "/placeholder.svg"}
-      alt={alt}
-      fill
-      className="object-cover"
-      onError={() => setError(true)}
-      unoptimized={src.startsWith("http")}
-    />
-  )
-}
+const NEWS_PAGE_SIZE = 12
 
 export default function NewsPage() {
   const sourcePolicy = getPageSourcePolicy("news")
@@ -134,6 +113,9 @@ export default function NewsPage() {
     selectedCategory === "all"
       ? newsArticles
       : newsArticles.filter((article) => article.category === selectedCategory)
+  const [visibleCount, setVisibleCount] = useState(NEWS_PAGE_SIZE)
+  const visibleArticles = filteredArticles.slice(0, visibleCount)
+  useEffect(() => setVisibleCount(NEWS_PAGE_SIZE), [selectedCategory])
 
   const handleRefresh = async () => {
     setIsRefreshing(true)
@@ -331,7 +313,7 @@ export default function NewsPage() {
         )}
 
         <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {filteredArticles.map((article) => (
+          {visibleArticles.map((article) => (
             <Card
               key={article.id}
               className="group h-full overflow-hidden border-border/50 transition-all hover:border-primary/50"
@@ -390,6 +372,14 @@ export default function NewsPage() {
             </Card>
           ))}
         </div>
+
+        {filteredArticles.length > visibleCount ? (
+          <div className="mt-8 flex justify-center">
+            <Button variant="outline" onClick={() => setVisibleCount((count) => count + NEWS_PAGE_SIZE)} className="rounded-full px-6">
+              ดูข่าวเพิ่ม ({filteredArticles.length - visibleCount})
+            </Button>
+          </div>
+        ) : null}
 
         {!isLoading && filteredArticles.length === 0 && (
           <Card className="border-2 border-dashed border-border/50">

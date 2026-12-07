@@ -373,9 +373,11 @@ export default function MatchesContent() {
     return latestFinishedMatch?.dateKey || ""
   }, [allFixtures, hasLiveMatches])
 
+  // Built from the whole season (fresher windowed data already overrides it), so a newly picked
+  // day shows its matches at once instead of an empty list while its window loads.
   const matchesByDate = useMemo(() => {
     const grouped = new Map<string, MatchItem[]>()
-    for (const match of allFixtures) {
+    for (const match of seasonFixtures) {
       const list = grouped.get(match.dateKey) || []
       list.push(match)
       grouped.set(match.dateKey, list)
@@ -387,7 +389,7 @@ export default function MatchesContent() {
       )
     }
     return grouped
-  }, [allFixtures])
+  }, [seasonFixtures])
 
   useEffect(() => {
     const dateFromUrl = searchParams.get("date")
@@ -494,19 +496,35 @@ export default function MatchesContent() {
     setActiveTab("overview")
   }, [activeTab, detailTabs])
 
+  // Match days of the whole season (sorted), so the strip and arrows skip days without games.
+  const matchDayCounts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const match of seasonFixtures) counts.set(match.dateKey, (counts.get(match.dateKey) || 0) + 1)
+    for (const [key, list] of matchesByDate) counts.set(key, Math.max(counts.get(key) || 0, list.length))
+    return counts
+  }, [matchesByDate, seasonFixtures])
+  const matchDays = useMemo(() => Array.from(matchDayCounts.keys()).sort(), [matchDayCounts])
+
   const dateTabs = useMemo(() => {
-    return Array.from({ length: 7 }, (_, index) => {
-      const date = addDays(selectedDate, index - 3)
-      const key = buildDateKey(date)
+    if (!matchDays.length) return []
+    // Seven match days around the selected one (or around where it would sit if it has no games).
+    let center = matchDays.findIndex((key) => key >= effectiveDateKey)
+    if (center < 0) center = matchDays.length - 1
+    const start = Math.max(0, Math.min(center - 3, matchDays.length - 7))
+    return matchDays.slice(start, start + 7).map((key) => {
+      const date = parseDateKey(key) || new Date()
       return {
         key,
         date,
         day: shortWeekdayFormatter.format(date),
         label: shortDayMonthFormatter.format(date),
-        matches: matchesByDate.get(key)?.length || 0,
+        matches: matchDayCounts.get(key) || 0,
       }
     })
-  }, [matchesByDate, selectedDate])
+  }, [effectiveDateKey, matchDayCounts, matchDays])
+
+  const previousMatchDay = [...matchDays].reverse().find((key) => key < effectiveDateKey)
+  const nextMatchDay = matchDays.find((key) => key > effectiveDateKey)
 
   const selectedDateTitle = fullDateFormatter.format(selectedDate)
   const liveCount = selectedDateMatches.filter((match) => match.status === "live").length
@@ -559,9 +577,10 @@ export default function MatchesContent() {
           <div className="flex min-w-0 flex-1 items-center rounded-[14px] border border-border bg-card p-1 sm:p-2 lg:p-1">
             <button
               type="button"
-              onClick={() => changeDate(addDays(selectedDate, -1))}
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-muted text-foreground transition-colors hover:bg-accent-soft"
-              aria-label="วันก่อนหน้า"
+              onClick={() => previousMatchDay && changeDate(parseDateKey(previousMatchDay) || selectedDate)}
+              disabled={!previousMatchDay}
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-muted text-foreground transition-colors hover:bg-accent-soft disabled:opacity-40"
+              aria-label="วันที่มีแข่งก่อนหน้า"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -583,16 +602,17 @@ export default function MatchesContent() {
                   >
                     <span className="block text-xs font-semibold">{item.day}</span>
                     <span className="mt-1 block text-sm font-bold leading-tight">{item.label}</span>
-                    <span className="mt-1 block text-[10px] leading-tight opacity-70">{item.matches ? `${item.matches} แมตช์` : "ไม่มีแมตช์"}</span>
+                    <span className="mt-1 block text-[10px] leading-tight opacity-70">{item.matches} แมตช์</span>
                   </button>
                 )
               })}
             </div>
             <button
               type="button"
-              onClick={() => changeDate(addDays(selectedDate, 1))}
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-muted text-foreground transition-colors hover:bg-accent-soft"
-              aria-label="วันถัดไป"
+              onClick={() => nextMatchDay && changeDate(parseDateKey(nextMatchDay) || selectedDate)}
+              disabled={!nextMatchDay}
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[10px] bg-muted text-foreground transition-colors hover:bg-accent-soft disabled:opacity-40"
+              aria-label="วันที่มีแข่งถัดไป"
             >
               <ChevronRight className="h-5 w-5" />
             </button>
@@ -606,7 +626,13 @@ export default function MatchesContent() {
               </Button>
             </PopoverTrigger>
             <PopoverContent align="end" className="w-auto rounded-[18px] border-border bg-popover p-2 text-popover-foreground">
-              <Calendar mode="single" selected={selectedDate} onSelect={(date) => date && changeDate(date)} className="rounded-[14px]" />
+              <Calendar
+                mode="single"
+                selected={selectedDate}
+                onSelect={(date) => date && changeDate(date)}
+                disabled={(date) => matchDays.length > 0 && !matchDayCounts.has(buildDateKey(date))}
+                className="rounded-[14px]"
+              />
             </PopoverContent>
           </Popover>
         </section>
@@ -617,7 +643,7 @@ export default function MatchesContent() {
           </section>
         ) : null}
 
-        {isLoading ? (
+        {isLoading && selectedDateMatches.length === 0 ? (
           <section className="flex min-h-[560px] items-center justify-center rounded-[18px] border border-border bg-card">
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
             <span className="ml-3 text-muted-foreground">กำลังโหลดโปรแกรมการแข่งขัน...</span>
@@ -1361,7 +1387,7 @@ function TimelineEvent({ event, side, score }: { event: MatchEvent; side: "home"
             : String(event.detail || event.type || "")
   const icon =
     kind === "goal" ? (
-      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-[13px] text-white">⚽</span>
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary text-[13px] text-primary-foreground">⚽</span>
     ) : kind === "yellow" || kind === "red" ? (
       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
         <span className={cn("h-3.5 w-2.5 rounded-[2px]", kind === "red" ? "bg-red-600" : "bg-yellow-400")} />
@@ -1406,7 +1432,7 @@ function TimelineEvent({ event, side, score }: { event: MatchEvent; side: "home"
       <span
         className={cn(
           "z-10 mx-auto rounded-full border px-2 py-0.5 text-[11px] font-bold tabular-nums",
-          kind === "goal" ? "border-primary bg-primary text-white" : "border-border bg-card text-muted-foreground",
+          kind === "goal" ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card text-muted-foreground",
         )}
       >
         {event.time?.elapsed != null ? `${event.time.elapsed}'` : "-"}
@@ -1541,7 +1567,7 @@ function StatCompareRow({ label, home, away }: { label: string; home: string | n
         <span
           className={cn(
             "justify-self-start rounded-full px-2 py-0.5 font-score text-base font-bold tabular-nums",
-            homeLeads ? "bg-primary text-white" : "text-foreground",
+            homeLeads ? "bg-primary text-primary-foreground" : "text-foreground",
           )}
         >
           {home ?? "-"}
