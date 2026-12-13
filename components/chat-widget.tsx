@@ -14,9 +14,9 @@ import { cn } from "@/lib/utils"
 
 // Sent by /api/chat when the question is about a fixture this user has not unlocked. It holds no
 // prediction; pressing the button calls /api/ai-prediction/reveal, which checks access and spends the coin.
-type UnlockOffer = { fixtureId: string; home: string; away: string; kickoff: string; coins: number }
+type UnlockOffer = { kind?: "upcoming" | "review"; fixtureId: string; home: string; away: string; kickoff: string; score?: string; coins: number }
 type OfferState = "idle" | "busy" | "done" | "declined"
-type Message = { role: "user" | "assistant"; content: string; error?: boolean; offer?: UnlockOffer; offerState?: OfferState }
+type Message = { role: "user" | "assistant"; content: string; error?: boolean; offer?: UnlockOffer; offerState?: OfferState; followUps?: string[] }
 
 type RevealedPrediction = {
   predictedResult: string
@@ -33,8 +33,28 @@ function pct(value: number | null | undefined) {
   return `${Math.round(value <= 1 ? value * 100 : value)}%`
 }
 
+function actualOutcome(score: string) {
+  const [home, away] = score.split("-").map(Number)
+  if (!Number.isFinite(home) || !Number.isFinite(away)) return null
+  return home > away ? "เจ้าบ้านชนะ" : home < away ? "ทีมเยือนชนะ" : "เสมอ"
+}
+
 function predictionMessage(offer: UnlockOffer, prediction: RevealedPrediction) {
   const top = (prediction.topScores || []).slice(0, 3).map((item) => `${item.score} (${pct(item.probability)})`).join(", ")
+  if (offer.kind === "review" && offer.score) {
+    const actual = actualOutcome(offer.score)
+    const correct = actual === prediction.predictedResult
+    const exact = prediction.ensemblePredictedScore.replace(/\s/g, "") === offer.score
+    return [
+      `ปลดล็อกแล้วครับ! **${offer.home} ${offer.score} ${offer.away}**`,
+      "",
+      `- AI ทายไว้: **${prediction.predictedResult}** สกอร์ ${prediction.ensemblePredictedScore || "-"}`,
+      `- โอกาสที่ AI ให้: เจ้าบ้านชนะ ${pct(prediction.homeWin)} / เสมอ ${pct(prediction.draw)} / ทีมเยือนชนะ ${pct(prediction.awayWin)}`,
+      `- ผลจริง: ${actual || "-"} ${offer.score} → ${correct ? "**AI ทายผลถูก** ✅" : "**AI ทายผลพลาด** ❌"}${exact ? " และทายสกอร์ตรงเป๊ะ!" : ""}`,
+      "",
+      "ถามต่อได้เลยว่าทำไมผลออกมาต่างหรือตรงกับที่ AI ทาย",
+    ].join("\n")
+  }
   return [
     `ปลดล็อกแล้วครับ! ผลทำนาย **${offer.home} vs ${offer.away}** (${offer.kickoff})`,
     "",
@@ -196,7 +216,11 @@ export function ChatWidget() {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ messages: history.slice(-8).map(({ role, content }) => ({ role, content })) }),
+        body: JSON.stringify({
+          messages: history.slice(-8).map(({ role, content }) => ({ role, content })),
+          // Fixtures turned down with "ไว้ก่อน", so the button is not offered for them again.
+          declined: messages.flatMap((message) => (message.offer && message.offerState === "declined" ? [message.offer.fixtureId] : [])),
+        }),
         signal: controller.signal,
       })
       if (!response.ok || !response.body) {
@@ -211,6 +235,14 @@ export function ChatWidget() {
       } catch {
         offer = null
       }
+      let followUps: string[] = []
+      try {
+        const header = response.headers.get("X-Chat-Followups")
+        const parsed = header ? JSON.parse(decodeURIComponent(header)) : []
+        followUps = Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string").slice(0, 3) : []
+      } catch {
+        followUps = []
+      }
       const reader = response.body.getReader()
       const decoder = new TextDecoder()
       let answer = ""
@@ -221,8 +253,11 @@ export function ChatWidget() {
         update(answer)
       }
       // The button appears once the reply has finished.
-      if (offer && answer) {
-        setMessages((current) => [...current.slice(0, -1), { role: "assistant", content: answer, offer: offer!, offerState: "idle" }])
+      if (answer && (offer || followUps.length)) {
+        setMessages((current) => [
+          ...current.slice(0, -1),
+          { role: "assistant", content: answer, ...(offer ? { offer, offerState: "idle" as const } : {}), ...(followUps.length ? { followUps } : {}) },
+        ])
       }
     } catch (error) {
       if ((error as Error)?.name === "AbortError") {
@@ -372,6 +407,20 @@ export function ChatWidget() {
                         onDecline={() => setOfferState(index, "declined")}
                       />
                     ) : null}
+                    {message.followUps?.length && index === messages.length - 1 && !streaming ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {message.followUps.map((question) => (
+                          <button
+                            key={question}
+                            type="button"
+                            onClick={() => void send(question)}
+                            className="rounded-full border border-primary/25 bg-card px-3 py-1 text-left text-[12px] text-foreground transition hover:border-primary/60 hover:bg-primary/5"
+                          >
+                            {question}
+                          </button>
+                        ))}
+                      </div>
+                    ) : null}
                     </div>
                   </div>
                 ),
@@ -463,10 +512,11 @@ function UnlockCard({ offer, state, onUnlock, onDecline }: { offer: UnlockOffer;
     )
   }
   const enough = offer.coins >= 1
+  const review = offer.kind === "review"
   return (
     <div className="rounded-2xl border border-primary/25 bg-primary/5 p-3">
       <p className="text-[13px] font-bold text-foreground">
-        ปลดล็อกผลทำนาย {offer.home} vs {offer.away}
+        {review ? `ดูว่า AI ทาย ${offer.home} ${offer.score || ""} ${offer.away} ถูกไหม` : `ปลดล็อกผลทำนาย ${offer.home} vs ${offer.away}`}
       </p>
       <p className="mt-0.5 flex items-center gap-1 text-[12px] text-muted-foreground">
         <Coins className="h-3.5 w-3.5 text-primary" />
@@ -481,7 +531,7 @@ function UnlockCard({ offer, state, onUnlock, onDecline }: { offer: UnlockOffer;
             className="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-full bg-primary px-3 text-[13px] font-bold text-primary-foreground transition hover:opacity-90 disabled:opacity-70"
           >
             {state === "busy" ? <Loader2 className="h-4 w-4 animate-spin" /> : <LockOpen className="h-4 w-4" />}
-            ปลดล็อกเลย
+            {review ? "ดูผลทำนาย" : "ปลดล็อกเลย"}
           </button>
         ) : (
           <Link

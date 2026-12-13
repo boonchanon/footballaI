@@ -7,7 +7,9 @@ import { findPremierLeaguePrediction } from "@/lib/server/premier-league-predict
 
 import type { ChatViewer } from "./chatbot-user"
 import { buildMatchFacts } from "./ai-snapshot"
+import { followUps, previewSection, previewTarget, whatIfSection } from "./chatbot-insights"
 import { readLastGood } from "./last-good-cache"
+import { fetchAndStoreLineup, getStoredLineup, listStoredLineups, syncMissingLineups, type StoredLineup } from "./lineup-store"
 
 // Facts the chatbot may use, as compact Thai text. The model is told to answer only from this,
 // so everything it says about scores, tables and players comes from the site's own data.
@@ -83,7 +85,8 @@ function fixtureLine(fixture: Fixture) {
 
 // Folds Thai spelling variants fans type: tone marks, silent letters (ร์, ท์) and ธ/ท.
 function foldThai(text: string) {
-  return text.replace(/.์/g, "").replace(/[็-๋]/g, "").replace(/ธ/g, "ท").replace(/[ศษ]/g, "ส")
+  // "เเ" (two sara e) is a very common way to type "แ".
+  return text.replace(/เเ/g, "แ").replace(/.์/g, "").replace(/[็-๋]/g, "").replace(/ธ/g, "ท").replace(/[ศษ]/g, "ส")
 }
 
 function normalize(text: string) {
@@ -104,6 +107,59 @@ function editDistance(a: string, b: string) {
   return row[b.length]
 }
 
+const tolerance = (name: string) => (name.length >= 7 ? 2 : 1)
+
+// Thai is typed without spaces ("ซันเดอเเลนหล่ะ"), so Thai names are also compared against every
+// stretch of the question of about the same length.
+function thaiWindowMatch(text: string, name: string) {
+  if (name.length < 5 || !/[\u0E00-\u0E7F]/.test(name)) return false
+  const source = text.slice(-600)
+  const limit = tolerance(name)
+  for (let size = name.length - limit; size <= name.length + limit; size++) {
+    if (size < 4) continue
+    for (let start = 0; start + size <= source.length; start++) {
+      if (editDistance(source.slice(start, start + size), name) <= limit) return true
+    }
+  }
+  return false
+}
+
+// Result the user supposes for each named team ("อาร์เซนอลแพ้ ซิตี้ชนะ"): the words between a team's
+// name and the next team's name. Teams whose name is not found as written get no result.
+export function supposedResults(question: string, rows: StandingRow[]) {
+  const text = normalize(question)
+  const positions: Array<{ id: string; start: number; end: number }> = []
+  for (const row of rows) {
+    const names = [row.team.name, teamNameTh(row.team.id, row.team.name), ...(NICKNAMES[String(row.team.id)] || [])].map((name) => normalize(name || "")).filter((name) => name.length >= 2)
+    let best: { start: number; end: number } | null = null
+    for (const name of names) {
+      const at = text.indexOf(name)
+      if (at >= 0 && (!best || at < best.start)) best = { start: at, end: at + name.length }
+    }
+    if (best) positions.push({ id: String(row.team.id), ...best })
+  }
+  // Fans often say just "ซิตี้" for Manchester City; only when it is not part of another club's
+  // name such as "ฮัลล์ ซิตี้".
+  const city = rows.find((row) => String(row.team.id) === "80")
+  if (city && !positions.some((item) => item.id === "80")) {
+    for (let at = text.indexOf("ซิตี"); at >= 0; at = text.indexOf("ซิตี", at + 1)) {
+      if (!positions.some((item) => at >= item.start && at < item.end)) {
+        positions.push({ id: "80", start: at, end: at + "ซิตี".length })
+        break
+      }
+    }
+  }
+  positions.sort((a, b) => a.start - b.start)
+  const results = new Map<string, "W" | "D" | "L">()
+  positions.forEach((item, index) => {
+    const segment = text.slice(item.end, positions[index + 1]?.start ?? text.length)
+    // Tone marks are folded away, so แพ้ is matched as แพ.
+    const found = /เสมอ/.exec(segment) ? "D" : /แพ/.exec(segment) ? "L" : /ชนะ/.exec(segment) ? "W" : null
+    if (found) results.set(item.id, found)
+  })
+  return results
+}
+
 // Teams the question is about, so their whole season can be added. Exact (folded) names first,
 // then words within a typo or two of a team name ("บอกมัท" → บอร์นมัธ).
 export function findMentionedTeams(question: string, rows: StandingRow[]) {
@@ -116,7 +172,7 @@ export function findMentionedTeams(question: string, rows: StandingRow[]) {
     if (firstWord.length >= 5 && !/^(manchester|crystal|aston|nottingham|newcastle|tottenham)$/i.test(firstWord)) names.push(firstWord)
     const folded = names.map((name) => normalize(name || "")).filter((name) => name.length >= 2)
     const exact = folded.some((name) => text.includes(name))
-    const close = !exact && folded.some((name) => name.length >= 4 && words.some((word) => editDistance(word, name) <= (name.length >= 7 ? 2 : 1)))
+    const close = !exact && folded.some((name) => name.length >= 4 && (words.some((word) => editDistance(word, name) <= tolerance(name)) || thaiWindowMatch(text, name)))
     if (exact || close) found.push(row)
   }
   return found.slice(0, 3)
@@ -138,7 +194,17 @@ function teamPlayersSection(teamId: string, squads: CachedSquadPlayer[] | null, 
   const squad = squads?.filter((player) => player.teamId === teamId) || []
   if (squad.length) {
     const sorted = [...squad].sort((a, b) => b.appearances - a.appearances)
+    // Ready-made team leaders, so "who scores most for X" does not depend on scanning the list.
+    const leaders = (pick: (p: CachedSquadPlayer) => number) =>
+      [...squad]
+        .filter((p) => pick(p) > 0)
+        .sort((a, b) => pick(b) - pick(a))
+        .slice(0, 5)
+        .map((p) => `${p.name} ${pick(p)}`)
+        .join(", ") || "-"
     return (
+      `ดาวซัลโวของทีม: ${leaders((p) => p.goals)}\n` +
+      `แอสซิสต์สูงสุดของทีม: ${leaders((p) => p.assists)}\n` +
       `รายชื่อนักเตะทั้งทีม (${sorted.length} คน):\n` +
       sorted.map((p) => `- ${p.name}${p.position ? ` (${p.position})` : ""} ลงเล่น ${p.appearances} ประตู ${p.goals} แอสซิสต์ ${p.assists}`).join("\n")
     )
@@ -264,7 +330,7 @@ async function personalSections(viewer: ChatViewer, fixtures: Fixture[], rows: S
 }
 
 // question: the last user turns (for team names); latest: only the newest message (for intent).
-export async function buildChatContext(question: string, viewer?: ChatViewer | null, latest: string = question) {
+export async function buildChatContext(question: string, viewer?: ChatViewer | null, latest: string = question, declined: Set<string> = new Set()) {
   const [fixturesRaw, standingsRaw, boards, news] = await Promise.all([
     footballService.getFixtures({ type: "all", limit: "380" }).catch(() => []),
     // Provider can reject requests; fall back to the last standings the site saved.
@@ -306,11 +372,14 @@ export async function buildChatContext(question: string, viewer?: ChatViewer | n
   const asked = [...mentioned]
   let offer: UnlockOffer | null = null
   if (viewer) {
-    offer = await findUnlockOffer(latest, asked, viewer, fixtures)
+    offer = await findUnlockOffer(latest, asked, viewer, fixtures, declined)
     if (offer) {
       sections.push(
-        `## เสนอปลดล็อกได้\nคู่ ${offer.home} vs ${offer.away} (${offer.kickoff}) ผู้ใช้ยังไม่ได้ปลดล็อก มีปุ่ม "ปลดล็อกเลย" แสดงใต้คำตอบนี้ ` +
-          `ให้ถามผู้ใช้ว่า "ต้องการให้ปลดล็อกผลทำนายคู่นี้เลยไหมครับ ใช้ 1 เหรียญ กดปุ่มด้านล่างได้เลย" ห้ามบอกหรือใบ้ผลทำนาย`,
+        offer.kind === "review"
+          ? `## เสนอปลดล็อกได้ (หลังเกม)\nคู่ ${offer.home} ${offer.score} ${offer.away} จบแล้ว ผู้ใช้ยังไม่ได้ปลดล็อกผลทำนายคู่นี้ มีปุ่ม "ดูว่า AI ทายถูกไหม" ใต้คำตอบนี้ ` +
+            `ให้วิเคราะห์หลังเกมให้ครบก่อน แล้วปิดท้ายด้วยประโยคเดียวว่า "อยากรู้ไหมว่า AI ทายคู่นี้ไว้ถูกไหม กดปุ่มด้านล่างได้เลย (1 เหรียญ)" ห้ามบอกหรือใบ้ว่า AI ทายไว้อย่างไร`
+          : `## เสนอปลดล็อกได้\nคู่ ${offer.home} vs ${offer.away} (${offer.kickoff}) ผู้ใช้ยังไม่ได้ปลดล็อก มีปุ่ม "ปลดล็อกเลย" แสดงใต้คำตอบนี้ ` +
+            `ให้ปิดท้ายด้วยประโยคเดียวว่า "ต้องการให้ปลดล็อกผลทำนายคู่นี้เลยไหมครับ ใช้ 1 เหรียญ กดปุ่มด้านล่างได้เลย" ห้ามบอกหรือใบ้ผลทำนาย`,
       )
     }
   }
@@ -323,6 +392,19 @@ export async function buildChatContext(question: string, viewer?: ChatViewer | n
   const postMatch = await postMatchSections(latest, asked.length ? asked : mentioned, fixtures)
   sections.push(...postMatch)
   const squads = mentioned.length ? await getCachedSquads() : null
+  const allLineups = mentioned.length ? await listStoredLineups().catch(() => [] as StoredLineup[]) : []
+
+  // Server-computed extras: "what if" table maths and a pre-match preview.
+  const whatIf = whatIfSection(latest, asked, rows, fixtures, supposedResults(latest, rows))
+  if (whatIf) sections.push(whatIf)
+  const isPostMatch = postMatch.length > 0 && POST_MATCH_WORDS.test(latest)
+  const previewFixture = previewTarget(latest, asked, fixtures, isPostMatch)
+  const preview = previewFixture ? previewSection(previewFixture, rows, fixtures, squads, allLineups) : null
+  if (preview) sections.push(preview)
+  const favorites = viewer ? mentioned.filter((row) => !asked.includes(row)) : []
+  const suggestions = followUps({ latest, asked, favorites, rows, fixtures, postMatch: isPostMatch })
+  // Keep storing line-ups of newly finished matches in the background.
+  void syncMissingLineups(fixtures).catch(() => undefined)
   for (const row of mentioned) {
     const teamId = String(row.team.id)
     const teamFixtures = fixtures
@@ -335,7 +417,9 @@ export async function buildChatContext(question: string, viewer?: ChatViewer | n
         `ผลทุกนัดฤดูกาลนี้:\n${played.map(fixtureLine).join("\n") || "-"}\n` +
         `ฟอร์ม 5 นัดล่าสุด: ${teamForm(teamId, fixtures)}\n` +
         `นัดถัดไป:\n${next.map(fixtureLine).join("\n") || "-"}\n` +
-        teamPlayersSection(teamId, squads, boards),
+        teamPlayersSection(teamId, squads, boards) +
+        "\n" +
+        (await lineupSection(teamId, teamFixtures, allLineups)),
     )
   }
 
@@ -349,7 +433,7 @@ export async function buildChatContext(question: string, viewer?: ChatViewer | n
     sections.push("## หัวข้อข่าวล่าสุด\n" + headlines.map((item) => `- ${item.title} (${item.source})`).join("\n"))
   }
 
-  return { text: sections.join("\n\n"), offer }
+  return { text: sections.join("\n\n"), offer, followUps: suggestions }
 }
 
 type SnapshotFacts = {
@@ -420,7 +504,53 @@ async function postMatchSections(latest: string, teams: StandingRow[], fixtures:
   return ["## วิเคราะห์หลังเกม (ข้อมูลในเกม ใช้อธิบายว่าทำไมผลออกมาแบบนี้)\n" + blocks.join("\n\n")]
 }
 
-export type UnlockOffer = { fixtureId: string; home: string; away: string; kickoff: string; coins: number }
+const POS_TH: Record<string, string> = { GK: "GK", DF: "DF", MF: "MF", FW: "FW" }
+
+function sideOf(lineup: StoredLineup, teamId: string) {
+  return lineup.home.teamId === teamId ? lineup.home : lineup.away.teamId === teamId ? lineup.away : null
+}
+
+function xiText(lineup: StoredLineup, teamId: string) {
+  const side = sideOf(lineup, teamId)
+  if (!side) return "-"
+  const xi = side.startXI.map((p) => `${p.name}${p.pos ? ` (${POS_TH[p.pos] || p.pos})` : ""}`).join(", ")
+  return `แผน ${side.formation || "-"}: ${xi}${side.substitutes.length ? ` · สำรอง: ${side.substitutes.join(", ")}` : ""}`
+}
+
+// Line-ups: the latest match, the next one once announced, and who has started most often.
+async function lineupSection(teamId: string, teamFixtures: Fixture[], stored: StoredLineup[]) {
+  const lines: string[] = []
+  const last = [...teamFixtures].reverse().find((f) => f.status?.isFinished)
+  if (last) {
+    const lineup =
+      (await getStoredLineup(String(last.id))) ||
+      (await Promise.race([fetchAndStoreLineup(last).catch(() => null), new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000))]))
+    lines.push(`ตัวจริงนัดล่าสุด (${fixtureLine(last)}): ${lineup ? xiText(lineup, teamId) : "ไม่มีข้อมูล"}`)
+  }
+  const next = teamFixtures.find((f) => !f.status?.isFinished)
+  if (next) {
+    const minutesToKickoff = (new Date(next.date).getTime() - Date.now()) / 60000
+    // Teams are announced about an hour before kickoff.
+    const announced = next.status?.isLive || minutesToKickoff < 120 ? await fetchAndStoreLineup(next).catch(() => null) : null
+    lines.push(`ตัวจริงนัดถัดไป: ${announced ? xiText(announced, teamId) : "ยังไม่ประกาศ (ปกติประกาศก่อนเตะประมาณ 1 ชั่วโมง)"}`)
+  }
+  const starts = new Map<string, number>()
+  let games = 0
+  for (const lineup of stored) {
+    const side = sideOf(lineup, teamId)
+    if (!side || !lineup.final) continue
+    games += 1
+    for (const player of side.startXI) starts.set(player.name, (starts.get(player.name) || 0) + 1)
+  }
+  if (games) {
+    const top = [...starts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14)
+    lines.push(`ตัวจริงบ่อยที่สุดฤดูกาลนี้ (จาก ${games} นัดที่มีข้อมูลตัวจริง): ${top.map(([name, count]) => `${name} ${count}`).join(", ")}`)
+  }
+  return lines.join("\n")
+}
+
+// kind "upcoming": unlock before kickoff. kind "review": after full time, see whether the AI was right.
+export type UnlockOffer = { kind: "upcoming" | "review"; fixtureId: string; home: string; away: string; kickoff: string; score?: string; coins: number }
 
 const POST_MATCH_WORDS = /หลังเกม|สรุปเกม|สรุปผล|วิเคราะห์เกม|เกมเมื่อคืน|เมื่อคืน|เกมที่แล้ว|นัดที่แล้ว|นัดล่าสุด|เกมล่าสุด|เล่นเป็นไง|เล่นยังไง|ทำไมแพ้|ทำไมชนะ|ทำไมเสมอ|เป็นไงบ้าง|ใครยิง/i
 
@@ -428,21 +558,40 @@ const PREDICTION_WORDS = /ทาย|ทำนาย|ผลบอล|ใครช
 
 // An upcoming fixture the question is about that this user has not unlocked yet. The chat UI shows
 // an unlock button for it; the unlock itself goes through /api/ai-prediction/reveal on the user's click.
-async function findUnlockOffer(question: string, asked: StandingRow[], viewer: ChatViewer, fixtures: Fixture[]): Promise<UnlockOffer | null> {
+// When to show the unlock button (at most one per answer):
+// - upcoming fixture within 14 days the question is about (two teams, or one team + prediction words)
+// - after full time (post-match question, match within 7 days): "see whether the AI was right"
+// Never while one of the teams is playing, never for fixtures already unlocked, without a
+// prediction, or that the user turned down ("ไว้ก่อน") earlier in this chat.
+async function findUnlockOffer(question: string, asked: StandingRow[], viewer: ChatViewer, fixtures: Fixture[], declined: Set<string>): Promise<UnlockOffer | null> {
   if (viewer.unlocked === "all" || !asked.length) return null
-  // Questions about a match that has been played are not an unlock moment.
-  if (POST_MATCH_WORDS.test(question)) return null
-  if (asked.length < 2 && !PREDICTION_WORDS.test(question)) return null
+  const unlocked = viewer.unlocked
   const ids = asked.slice(0, 2).map((row) => String(row.team.id))
+  const involves = (f: Fixture, id: string) => String(f.teams.home.id) === id || String(f.teams.away.id) === id
+  const about = (f: Fixture) => (ids.length >= 2 ? ids.every((id) => involves(f, id)) : involves(f, ids[0]))
+  if (fixtures.some((f) => f.status?.isLive && ids.some((id) => involves(f, id)))) return null
   const now = Date.now()
-  const fixture = fixtures
-    .filter((f) => !f.status?.isFinished && !f.status?.isLive && new Date(f.date).getTime() > now && new Date(f.date).getTime() - now < 14 * DAY)
-    .filter((f) => {
-      const teams = [String(f.teams.home.id), String(f.teams.away.id)]
-      return ids.length >= 2 ? ids.every((id) => teams.includes(id)) : teams.includes(ids[0])
-    })
-    .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())[0]
-  if (!fixture || viewer.unlocked.has(String(fixture.id))) return null
+  const usable = (f: Fixture | undefined) => (f && !unlocked.has(String(f.id)) && !declined.has(String(f.id)) ? f : undefined)
+
+  let kind: UnlockOffer["kind"]
+  let fixture: Fixture | undefined
+  if (POST_MATCH_WORDS.test(question)) {
+    kind = "review"
+    fixture = usable(
+      fixtures
+        .filter((f) => f.status?.isFinished && f.goals.home !== null && about(f) && now - new Date(f.date).getTime() < 7 * DAY)
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())[0],
+    )
+  } else {
+    if (asked.length < 2 && !PREDICTION_WORDS.test(question)) return null
+    kind = "upcoming"
+    fixture = usable(
+      fixtures
+        .filter((f) => !f.status?.isFinished && !f.status?.isLive && new Date(f.date).getTime() > now && new Date(f.date).getTime() - now < 14 * DAY && about(f))
+        .sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime())[0],
+    )
+  }
+  if (!fixture) return null
   const prediction = await findPremierLeaguePrediction({
     fixtureDate: String(fixture.date).slice(0, 10),
     homeTeam: getDisplayTeamName(fixture.teams.home.nameEn || fixture.teams.home.name),
@@ -453,10 +602,12 @@ async function findUnlockOffer(question: string, asked: StandingRow[], viewer: C
   if (!prediction) return null
   const date = new Date(fixture.date)
   return {
+    kind,
     fixtureId: String(fixture.id),
     home: teamNameTh(fixture.teams.home.id, fixture.teams.home.name),
     away: teamNameTh(fixture.teams.away.id, fixture.teams.away.name),
     kickoff: `${dateFormatter.format(date)} ${timeFormatter.format(date)} น.`,
+    ...(kind === "review" ? { score: `${fixture.goals.home}-${fixture.goals.away}` } : {}),
     coins: viewer.coins,
   }
 }
