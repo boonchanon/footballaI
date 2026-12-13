@@ -66,7 +66,7 @@ async function loadSquads(): Promise<SquadPlayer[]> {
   // Some squads come back without a team_name; the standings know every club by id.
   const standingNames = new Map<string, string>(standings.map((row: any) => [String(row.team?.id || ""), String(row.team?.name || "")]))
 
-  return teams.flatMap((team) => {
+  const squads = teams.flatMap((team) => {
     const teamId = String(team.team_key || "")
     const teamName = String(team.team_name || standingNames.get(teamId) || "")
     const teamLogo = resolveTeamLogo(teamId, team.team_logo)
@@ -93,6 +93,29 @@ async function loadSquads(): Promise<SquadPlayer[]> {
         shots: num(player.player_shots_total),
       }))
   })
+  // Keep a compact copy so full squads stay available (e.g. to the chatbot) if the provider goes down.
+  if (squads.length) {
+    const compact: CachedSquadPlayer[] = squads.map(({ name, teamId, team, position, appearances, goals, assists }) => ({
+      name,
+      teamId,
+      team,
+      position,
+      appearances,
+      goals,
+      assists,
+    }))
+    await saveLastGood(SQUADS_CACHE_KEY, compact).catch(() => undefined)
+  }
+  return squads
+}
+
+export type CachedSquadPlayer = Pick<SquadPlayer, "name" | "teamId" | "team" | "position" | "appearances" | "goals" | "assists">
+const SQUADS_CACHE_KEY = "football:squads"
+
+// Last full squad list fetched from the provider (null until one fetch has succeeded).
+export async function getCachedSquads(): Promise<CachedSquadPlayer[] | null> {
+  const stored = await readLastGood<CachedSquadPlayer[]>(SQUADS_CACHE_KEY).catch(() => null)
+  return stored?.value?.length ? stored.value : null
 }
 
 function top(players: SquadPlayer[], pick: (player: SquadPlayer) => number, filter: (player: SquadPlayer) => boolean = () => true): LeaderboardPlayer[] {

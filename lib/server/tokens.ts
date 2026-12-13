@@ -138,6 +138,20 @@ export function predictionUnlockKey(competition: "premier" | "worldcup", userId:
   return `prediction-unlock:${competition}:${userId}:${fixtureId}`
 }
 
+// Fixture ids this user unlocked with coins (current and legacy keys). Read-only.
+export async function listCoinPredictionUnlocks(competition: "premier" | "worldcup", userId: string) {
+  const current = `prediction-unlock:${competition}:${userId}:`
+  const legacy = `prediction-unlock:${competition}:`
+  const rows = await TokenTransaction.find({ user: userId, type: "prediction_unlock" }, { idempotencyKey: 1 }).lean<Array<{ idempotencyKey?: string }>>()
+  const ids = new Set<string>()
+  for (const row of rows) {
+    const key = String(row.idempotencyKey || "")
+    if (key.startsWith(current)) ids.add(key.slice(current.length))
+    else if (key.startsWith(legacy) && !key.slice(legacy.length).includes(":")) ids.add(key.slice(legacy.length))
+  }
+  return [...ids]
+}
+
 export async function hasLegacyPredictionUnlock(competition: "premier" | "worldcup", userId: string, fixtureId: string) {
   const legacy = await TokenTransaction.exists({
     user: userId,
