@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import Image from "next/image"
 import Link from "next/link"
-import { usePathname, useRouter, useSearchParams } from "next/navigation"
+import { usePathname, useSearchParams } from "next/navigation"
 import useSWR from "swr"
 import {
   CalendarDays,
@@ -271,7 +271,6 @@ function toMatchItem(fixture: any, now: Date): MatchItem | null {
 }
 
 export default function MatchesContent() {
-  const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
   const [selectedDateKey, setSelectedDateKey] = useState("")
@@ -279,6 +278,7 @@ export default function MatchesContent() {
   const [matchFilter, setMatchFilter] = useState<MatchFilter>("all")
   const [activeTab, setActiveTab] = useState<DetailTab>("overview")
   const [streamSnapshot, setStreamSnapshot] = useState<LiveStreamSnapshot | null>(null)
+  const [streamConnected, setStreamConnected] = useState(false)
   const requestedDateKey = searchParams.get("date")
   const initialWindowDate = parseDateKey(requestedDateKey || "") || new Date()
   const windowCenterDate = parseDateKey(selectedDateKey) || initialWindowDate
@@ -289,17 +289,17 @@ export default function MatchesContent() {
 
   const { data: liveData, isLoading: liveLoading, mutate: mutateLive, error: liveError } = useSWR("/api/football/fixtures?type=live", fetcher, {
     revalidateOnFocus: false,
-    refreshInterval: FIXTURES_REFRESH_INTERVAL_MS,
+    refreshInterval: streamConnected ? 0 : FIXTURES_REFRESH_INTERVAL_MS,
     dedupingInterval: FIXTURES_REFRESH_INTERVAL_MS,
   })
   const { data: upcomingData, isLoading: upcomingLoading, mutate: mutateUpcoming, error: upcomingError } = useSWR(upcomingFixturesUrl, fetcher, {
     revalidateOnFocus: false,
-    refreshInterval: FIXTURES_REFRESH_INTERVAL_MS,
+    refreshInterval: streamConnected ? 0 : FIXTURES_REFRESH_INTERVAL_MS,
     dedupingInterval: FIXTURES_REFRESH_INTERVAL_MS,
   })
   const { data: finishedData, isLoading: finishedLoading, mutate: mutateFinished, error: finishedError } = useSWR(finishedFixturesUrl, fetcher, {
     revalidateOnFocus: false,
-    refreshInterval: FIXTURES_REFRESH_INTERVAL_MS * 2,
+    refreshInterval: streamConnected ? 0 : FIXTURES_REFRESH_INTERVAL_MS * 2,
     dedupingInterval: FIXTURES_REFRESH_INTERVAL_MS,
   })
   const isLoading = liveLoading || upcomingLoading || finishedLoading
@@ -315,19 +315,24 @@ export default function MatchesContent() {
     dedupingInterval: 300000,
   })
 
+  // Fixture lists only: match details come from their own SWR calls below, so picking a match
+  // does not tear the stream down and open a new one.
   useEffect(() => {
-    const eventSource = new EventSource(`${liveStreamUrl}${selectedMatchId ? `&matchId=${selectedMatchId}` : ""}`)
+    const eventSource = new EventSource(liveStreamUrl)
 
     eventSource.addEventListener("snapshot", (event) => {
       try {
         setStreamSnapshot(JSON.parse((event as MessageEvent).data))
+        setStreamConnected(true)
       } catch {}
     })
+    // While the stream is down, SWR polling takes over again.
+    eventSource.onerror = () => setStreamConnected(false)
 
     return () => {
       eventSource.close()
     }
-  }, [fixtureWindow.from, fixtureWindow.to, liveStreamUrl, selectedMatchId])
+  }, [liveStreamUrl])
 
   const allFixtures: MatchItem[] = useMemo(() => {
     const now = new Date()
@@ -429,8 +434,8 @@ export default function MatchesContent() {
     else params.delete("match")
     const next = `${pathname}?${params.toString()}`
     const current = `${pathname}${searchParams.toString() ? `?${searchParams.toString()}` : ""}`
-    if (next !== current) router.replace(next, { scroll: false })
-  }, [effectiveDateKey, pathname, router, searchParams, selectedMatchId])
+    if (next !== current) window.history.replaceState(window.history.state, "", next)
+  }, [effectiveDateKey, pathname, searchParams, selectedMatchId])
 
   useEffect(() => {
     if (!selectedDateMatches.length) {
@@ -476,13 +481,9 @@ export default function MatchesContent() {
     },
   )
 
-  const events: MatchEvent[] = Array.isArray(streamSnapshot?.events) ? streamSnapshot.events : Array.isArray(eventsData?.data) ? eventsData.data : []
+  const events: MatchEvent[] = Array.isArray(eventsData?.data) ? eventsData.data : []
   const statistics: MatchStatistic[] = Array.isArray(statisticsData?.data) ? statisticsData.data : []
-  const lineups: LineupSide[] = Array.isArray(streamSnapshot?.lineups)
-    ? streamSnapshot.lineups
-    : Array.isArray(lineupsData?.data)
-      ? lineupsData.data
-      : []
+  const lineups: LineupSide[] = Array.isArray(lineupsData?.data) ? lineupsData.data : []
   const detailTabs: Array<{ key: DetailTab; label: string }> = [
     { key: "overview", label: "ภาพรวม" },
     { key: "events", label: "ไทม์ไลน์" },
