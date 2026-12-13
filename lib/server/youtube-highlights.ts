@@ -7,6 +7,20 @@ import { AppSetting } from "./models"
 // holder's own upload. Add channels with HIGHLIGHT_CHANNEL_IDS (comma separated) if needed.
 const DEFAULT_CHANNELS = [{ id: "UCRmaC25gopUxw-EOKbNm5Gg", name: "Monomax Sports" }]
 
+// The rights holder's own "all Premier League highlights" playlist. Its feed holds only PL clips,
+// so its 15 latest entries reach back about a week, while the channel feed (mostly other sports)
+// covers only a few hours. Entries are still kept only if uploaded by an allowed channel.
+// Add playlists with HIGHLIGHT_PLAYLIST_IDS (comma separated) if needed.
+const DEFAULT_PLAYLISTS = ["PLkZkw2anjGlTOgvJubGp8puOf6jtyHPxH"]
+
+function allowedPlaylists() {
+  const extra = String(process.env.HIGHLIGHT_PLAYLIST_IDS || "")
+    .split(",")
+    .map((value) => value.trim())
+    .filter((value) => /^PL[\w-]{16,40}$/.test(value))
+  return [...new Set([...DEFAULT_PLAYLISTS, ...extra])]
+}
+
 function allowedChannels() {
   const extra = String(process.env.HIGHLIGHT_CHANNEL_IDS || "")
     .split(",")
@@ -108,7 +122,8 @@ function teamMatches(team: string, rawSide: string) {
 function titleMatches(title: string, match: MatchInfo) {
   const raw = title.replace(/&amp;/g, "&")
   if (!/highlight/i.test(raw) || !/premier\s*league/i.test(raw)) return false
-  const [left, right] = raw.split(/\s+vs?\.?\s+/i)
+  // Titles use "vs" or the Thai "พบ" between the teams.
+  const [left, right] = raw.split(/\s+(?:vs?\.?|พบ)\s+/i)
   if (!left || !right) return false
   return teamMatches(match.home, left) && teamMatches(match.away, right)
 }
@@ -146,6 +161,23 @@ async function fetchChannelFeed(channel: { id: string; name: string }): Promise<
   })
 }
 
+async function fetchPlaylistFeed(playlistId: string): Promise<HighlightVideo[]> {
+  const response = await fetch(`https://www.youtube.com/feeds/videos.xml?playlist_id=${playlistId}`, { cache: "no-store" })
+  if (!response.ok) throw new Error(`YouTube playlist feed ${playlistId} returned ${response.status}`)
+  const xml = await response.text()
+  const channels = new Map(allowedChannels().map((channel) => [channel.id, channel.name]))
+  return Array.from(xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g)).flatMap(([, entry]) => {
+    const videoId = (entry.match(/<yt:videoId>([^<]+)<\/yt:videoId>/) || [])[1]
+    const channelId = (entry.match(/<yt:channelId>([^<]+)<\/yt:channelId>/) || [])[1] || ""
+    const title = decodeXml((entry.match(/<title>([^<]*)<\/title>/) || [])[1] || "")
+    const publishedAt = (entry.match(/<published>([^<]+)<\/published>/) || [])[1] || ""
+    // Only uploads by an allowed (rights holder) channel, even if a playlist lists others.
+    if (!videoId || !channels.has(channelId) || !/highlight/i.test(title)) return []
+    const author = decodeXml((entry.match(/<author>\s*<name>([^<]*)<\/name>/) || [])[1] || "")
+    return [{ videoId, title, channelId, channelName: channels.get(channelId) || author, publishedAt }]
+  })
+}
+
 // A channel feed only lists its latest 15 uploads, so highlight entries are accumulated in
 // MongoDB on every refresh and matched from there.
 async function loadHighlightFeed() {
@@ -153,7 +185,12 @@ async function loadHighlightFeed() {
   const stored = Array.isArray(cached?.value) ? cached.value : []
   if (cached && Date.now() - cached.updatedAt.getTime() < FEED_REFRESH_MS) return stored
 
-  const fresh = (await Promise.all(allowedChannels().map((channel) => fetchChannelFeed(channel).catch(() => [])))).flat()
+  const fresh = (
+    await Promise.all([
+      ...allowedChannels().map((channel) => fetchChannelFeed(channel).catch(() => [] as HighlightVideo[])),
+      ...allowedPlaylists().map((playlist) => fetchPlaylistFeed(playlist).catch(() => [] as HighlightVideo[])),
+    ])
+  ).flat()
   const byId = new Map(stored.map((video) => [video.videoId, video]))
   for (const video of fresh) byId.set(video.videoId, video)
   const merged = Array.from(byId.values())
@@ -256,4 +293,4 @@ export function mentionsPremierLeagueClub(text: string) {
   return Object.values(THAI_NAMES).some((pattern) => pattern.test(text))
 }
 
-export const __testing = { titleMatches, publishedInWindow }
+export const __testing = { titleMatches, publishedInWindow, fetchPlaylistFeed }
