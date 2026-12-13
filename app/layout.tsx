@@ -6,6 +6,7 @@ import { Analytics } from "@vercel/analytics/next"
 import { SiteNavigationProvider } from "@/components/site-navigation-provider"
 import { ThemeProvider } from "@/components/theme-provider"
 import { LoginPromptHost } from "@/components/login-prompt"
+import { ChatWidget } from "@/components/chat-widget"
 import { Toaster } from "@/components/ui/toaster"
 import "./globals.css"
 
@@ -69,6 +70,7 @@ export default function RootLayout({
           </SiteNavigationProvider>
           <Toaster />
           <LoginPromptHost />
+          <ChatWidget />
         </ThemeProvider>
         <Analytics />
       </body>

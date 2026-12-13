@@ -82,3 +82,47 @@ export async function createIntelSphereCompletion(messages: ChatMessage[], tempe
     return null
   }
 }
+
+// Streams the reply as text pieces (OpenAI-style server-sent events), for chat where the
+// first words should appear while the rest is still being written.
+export async function* streamIntelSphereCompletion(messages: ChatMessage[], temperature = 0.3, signal?: AbortSignal) {
+  const apiKey = process.env.INTELSPHERE_API_KEY
+  const baseUrl = process.env.INTELSPHERE_BASE_URL
+  const model = process.env.INTELSPHERE_MODEL
+  if (!apiKey || !baseUrl || !model) throw new Error("AI is not configured")
+
+  const response = await fetch(normalizeCompletionsUrl(baseUrl), {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+    body: JSON.stringify({ model, temperature, stream: true, max_tokens: 800, messages }),
+    signal,
+  })
+  if (!response.ok || !response.body) {
+    const detail = (await response.text().catch(() => "")).slice(0, 200)
+    throw new Error(`AI request failed: ${response.status} ${detail}`)
+  }
+
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let buffer = ""
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    buffer += decoder.decode(value, { stream: true })
+    let newline = buffer.indexOf("\n")
+    while (newline >= 0) {
+      const line = buffer.slice(0, newline).trim()
+      buffer = buffer.slice(newline + 1)
+      newline = buffer.indexOf("\n")
+      if (!line.startsWith("data:")) continue
+      const data = line.slice(5).trim()
+      if (data === "[DONE]") return
+      try {
+        const piece = JSON.parse(data)?.choices?.[0]?.delta?.content
+        if (typeof piece === "string" && piece) yield piece
+      } catch {
+        // Partial or non-JSON keep-alive line.
+      }
+    }
+  }
+}

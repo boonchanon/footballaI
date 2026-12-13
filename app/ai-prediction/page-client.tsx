@@ -111,6 +111,7 @@ type AccessEntitlement = {
 
 type PaymentStateResponse = {
   tokenBalance?: number
+  coinUnlockedFixtureIds?: string[]
   promptpay: {
     id: string
     accountName: string
@@ -480,7 +481,7 @@ export default function AIPredictionPageClient() {
         item.active && item.targetType === "credits" && item.targetId === "prediction-access" && Array.isArray(item.metadata?.unlockedFixtureIds)
           ? item.metadata.unlockedFixtureIds
           : [],
-      ),
+      ).concat(paymentState?.coinUnlockedFixtureIds ?? []),
     ),
   )
   const remainingCredits = activeEntitlements.reduce((sum, item) => {

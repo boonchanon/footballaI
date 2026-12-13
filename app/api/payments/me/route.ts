@@ -5,6 +5,7 @@ import { connectDatabase } from "@/lib/server/db"
 import { errorResponse, ok } from "@/lib/server/http"
 import { PaymentEntitlement, PaymentOrder } from "@/lib/server/models"
 import { getEasySlipConfig } from "@/lib/server/easyslip"
+import { listCoinPredictionUnlocks } from "@/lib/server/tokens"
 
 export async function GET(request: NextRequest) {
   try {
@@ -12,7 +13,7 @@ export async function GET(request: NextRequest) {
     const user = await requireAuthUser(request)
     const now = new Date()
 
-    const [orders, entitlements] = await Promise.all([
+    const [orders, entitlements, coinUnlockedFixtureIds] = await Promise.all([
       PaymentOrder.find({ user: user._id }).sort({ createdAt: -1 }).limit(10).lean(),
       PaymentEntitlement.find({
         user: user._id,
@@ -21,12 +22,15 @@ export async function GET(request: NextRequest) {
       })
         .sort({ createdAt: -1 })
         .lean(),
+      // Premier League fixtures already paid for with coins, so the page shows them as unlocked.
+      listCoinPredictionUnlocks("premier", user._id.toString()).catch(() => [] as string[]),
     ])
 
     const easyslip = getEasySlipConfig()
 
     return ok({
       tokenBalance: Number(user.tokenBalance || 0),
+      coinUnlockedFixtureIds,
       promptpay: {
         id: easyslip.promptpayId,
         accountName: easyslip.accountName,
