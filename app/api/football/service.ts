@@ -1461,9 +1461,20 @@ async function getReconciledFinishedFixturesFromAll(
   getFixtureEvents: (id: string) => Promise<any[]>,
   params?: Pick<FixtureQueryParams, "from" | "to">,
 ) {
+  // Only fixtures inside the requested window can be returned, and only ones that kicked off at
+  // least 90 minutes ago can have finished, so the rest never need an events lookup. Without this
+  // every not-yet-finished fixture of the season (~200) hit the provider on each request.
+  const latestPossibleKickoff = Date.now() - 90 * 60 * 1000
+  const inWindow = allFixtures.filter((fixture) => {
+    if (params?.from && String(fixture?.date || "") < `${params.from}T00:00:00`) return false
+    if (params?.to && String(fixture?.date || "") > `${params.to}T23:59:59`) return false
+    return true
+  })
   const reconciled = await Promise.all(
-    allFixtures.map(async (fixture) => {
+    inWindow.map(async (fixture) => {
       if (fixture?.status?.isFinished) return fixture
+      const kickoff = new Date(fixture?.date || "").getTime()
+      if (!Number.isFinite(kickoff) || kickoff > latestPossibleKickoff) return null
 
       const events = await getFixtureEvents(String(fixture.id)).catch(() => [])
       const maxElapsed = Array.isArray(events)
@@ -1585,6 +1596,18 @@ export const footballService = {
           return mergeFinishedFixtures(cachedFixtures, reconciledFinished)
         }
         return cachedFixtures
+      }
+
+      // An empty answer for a filtered query (e.g. "finished" for next week) is normal once the
+      // season is cached; only refetch the whole season when the cache really has nothing.
+      // Before this, every such request re-downloaded the season from the provider (~5 s).
+      if (params?.type || params?.from || params?.to || params?.round) {
+        const seasonCached = await PremierLeagueFixture.exists({ season: season.labelLong }).catch(() => null)
+        if (seasonCached) {
+          if (params?.type !== "finished") return []
+          const allCachedFixtures = await getCachedFixtures({ ...params, type: "all", season: season.labelLong }).catch(() => [])
+          return getReconciledFinishedFixturesFromAll(allCachedFixtures, (id) => this.getFixtureEvents(id), params).catch(() => [])
+        }
       }
 
       const config = await getFootballApiConfig()
